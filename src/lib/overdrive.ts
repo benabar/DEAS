@@ -6,15 +6,22 @@ export const speeds: readonly Speed[] = ['fast', 'overdrive'];
 export const isSpeed = (v: unknown): v is Speed => v === 'fast' || v === 'overdrive';
 export const speedNodes = { sparse: 'BlockSparseAttention', grow: 'DEAS_OverdriveGrow' } as const;
 /** Families with measured settings. */
-export const speedFamilies: readonly string[] = ['minimax-h3'];
+export const speedFamilies: readonly string[] = ['minimax-h3', 'ltx-2', 'ltx-2.5', 'wan'];
+/** The choice in force: the person's own, else Fast for MiniMax H3 (owner, 2026-12-26). `''` = Normal. */
+export const speedOf = (own: Speed | '' | undefined, family: string | undefined): Speed | '' => own ?? (family === 'minimax-h3' ? 'fast' : '');
+/** Video tokens of a run. */
+export const speedTokens = (family: string | undefined, width: number, height: number, frames: number): number => {
+  const [cell, latents] = family === 'minimax-h3' ? [32, Math.floor(frames / 17) * 5 + 2] : family === 'wan' ? [16, Math.floor((frames - 1) / 4) + 1] : [32, Math.floor((frames - 1) / 8) + 1];
+  return Math.floor(width / cell) * Math.floor(height / cell) * latents;
+};
 
-const TURBO_STEPS = 10, COARSE_SIGMA = 0.94, COARSE_TOKENS = 24_000, GRID = 32, SCALE = 2 / 3;
+const TURBO_STEPS = 10, COARSE_SIGMA = 0.94, COARSE_TOKENS = 24_000, SPARSE_TOKENS = 12_288, CACHE_STEPS = 20, GRID = 32, SCALE = 2 / 3;
 export interface SpeedRun {
   family?: string; speed?: Speed; steps: number; sampler: string; scheduler: string; shiftVideo: number; width: number; height: number; frames: number;
-  compile?: boolean; cache?: boolean; multiPass?: boolean; continuity?: boolean; transition?: boolean;
+  compile?: boolean; cache?: boolean; multiPass?: boolean; continuity?: boolean; transition?: boolean; dials?: boolean;
 }
-export type SpeedReason = 'family' | 'compile' | 'transition' | 'continuity' | 'multiPass' | 'cache' | 'steps' | 'schedule' | 'size' | 'small';
-export interface SpeedPlan { sparse: boolean; coarse?: Size & { steps: number }; leftOut?: SpeedReason }
+export type SpeedReason = 'family' | 'compile' | 'transition' | 'continuity' | 'multiPass' | 'cache' | 'steps' | 'schedule' | 'size' | 'small' | 'tiny' | 'fastOnly' | 'dials';
+export interface SpeedPlan { sparse: boolean; coarse?: Size & { steps: number }; /** Skips steps that change little. */ cache?: true; leftOut?: SpeedReason }
 
 export function smallCanvas(width: number, height: number): Size | undefined {
   let best: (Size & { cost: number }) | undefined;
@@ -40,16 +47,19 @@ export function speedPlan(r: SpeedRun): SpeedPlan {
   if (!r.speed) return { sparse: false };
   const none = !speedFamilies.includes(r.family ?? '') ? 'family' : r.compile ? 'compile' : r.transition ? 'transition' : undefined;
   if (none) return { sparse: false, leftOut: none };
+  const tokens = speedTokens(r.family, r.width, r.height, r.frames);
+  if (tokens < SPARSE_TOKENS) return { sparse: false, leftOut: 'tiny' };
   if (r.speed === 'fast') return { sparse: true };
-  const alone = r.continuity ? 'continuity' : r.multiPass ? 'multiPass' : r.cache ? 'cache' : r.steps > TURBO_STEPS ? 'steps' : r.sampler !== 'euler' || r.scheduler !== 'simple' ? 'schedule' : undefined;
+  const alone = r.family !== 'minimax-h3' ? 'fastOnly' : r.continuity ? 'continuity' : r.multiPass ? 'multiPass' : r.cache ? 'cache' : r.steps >= CACHE_STEPS ? (r.dials ? 'dials' : 'cached') : r.steps > TURBO_STEPS ? 'steps' : r.sampler !== 'euler' || r.scheduler !== 'simple' ? 'schedule' : undefined;
+  if (alone === 'cached') return { sparse: true, cache: true };
   if (alone) return { sparse: true, leftOut: alone };
-  const tokens = Math.floor(r.width / GRID) * Math.floor(r.height / GRID) * (Math.floor(r.frames / 17) * 5 + 2);
   const steps = coarseSteps(r.steps, r.shiftVideo), size = smallCanvas(r.width, r.height);
   return !steps ? { sparse: true, leftOut: 'schedule' } : tokens < COARSE_TOKENS ? { sparse: true, leftOut: 'small' } : !size ? { sparse: true, leftOut: 'size' } : { sparse: true, coarse: { ...size, steps } };
 }
 /** One line that says what a choice does for this run. */
 export function speedText(plan: SpeedPlan, t: (key: string, values?: Record<string, string>) => string): string {
   if (plan.coarse) return t('studio.speed.overdriveHint', { count: String(plan.coarse.steps), size: `${plan.coarse.width} × ${plan.coarse.height}` });
+  if (plan.cache) return t('studio.speed.cacheHint');
   if (plan.leftOut) return t(plan.sparse ? 'studio.speed.onlyFast' : 'studio.speed.none', { reason: t(`studio.speed.reason.${plan.leftOut}`) });
   return plan.sparse ? t('studio.speed.fastHint') : '';
 }

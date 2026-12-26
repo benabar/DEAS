@@ -70,7 +70,7 @@ export function renderCanvas(m: MovieManifest, familyId: string): { size: Size }
   return size ? { size } : {};
 }
 /** The sampling a shot hands over: the movie's Steps/CFG (or the shot's own) with the model's sampler and scheduler. */
-export function renderSampling(m: MovieManifest, shot: MovieItem | undefined, familyId: string, modelName: string, defaultModelName: string): { sampling?: Sampling; speed?: Speed } {
+export function renderSampling(m: MovieManifest, shot: MovieItem | undefined, familyId: string, modelName: string, defaultModelName: string): { sampling?: Sampling; speed?: Speed | 'normal' } {
   const s = shotSampling(m, shot, familyId, modelName, defaultModelName), speed = m.render?.speed;
   return { ...(s ? { sampling: s } : {}), ...(speed && speedFamilies.includes(familyId) ? { speed } : {}) };
 }

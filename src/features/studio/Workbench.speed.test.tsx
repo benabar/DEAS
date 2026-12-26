@@ -26,7 +26,10 @@ const both = ['BlockSparseAttention', 'DEAS_OverdriveGrow'];
 
 test('Overdrive goes into the video, the plan and the saved settings', async () => {
   const view = await mount(both);
-  expect(choice().value).toBe(''); expect(note()).toBe('');
+  // MiniMax H3 starts with Fast.
+  expect(choice().value).toBe('fast'); expect(note()).toContain('less time, nearly the same quality');
+  fireEvent.change(choice(), { target: { value: '' } });
+  expect(note()).toBe('');
   fireEvent.change(choice(), { target: { value: 'overdrive' } });
   await waitFor(() => expect(note()).toContain('The first 3 steps run at 896 × 512'));
   expect(captureStudioSettings()['studio.run.options']).toMatchObject({ speed: 'overdrive' });
@@ -34,12 +37,14 @@ test('Overdrive goes into the video, the plan and the saved settings', async () 
   await waitFor(() => expect(planned().options).toEqual({ speed: 'overdrive' }));
   expect(document.querySelector('[data-plan-speed]')?.textContent).toContain('896 × 512');
 });
-test('more than ten steps keep Fast and say why', async () => {
+test('between turbo and long schedules Fast is kept, from 20 steps the cache joins', async () => {
   await mount(both);
   fireEvent.change(choice(), { target: { value: 'overdrive' } });
   const steps = document.querySelector<HTMLInputElement>('[data-num="steps"]')!;
+  fireEvent.change(steps, { target: { value: '15' } }); fireEvent.blur(steps);
+  await waitFor(() => expect(note()).toBe('Fast is used: Overdrive works up to 10 steps and from 20 steps on.'));
   fireEvent.change(steps, { target: { value: '30' } }); fireEvent.blur(steps);
-  await waitFor(() => expect(note()).toBe('Fast is used: Overdrive is for turbo runs of up to 10 steps.'));
+  await waitFor(() => expect(note()).toContain('skips steps that change little'));
 });
 test.each([[[], undefined, 'Upgrade it under Backend'], [['BlockSparseAttention'], { speed: 'fast' }, 'restart the backend once']] as const)('a backend with %j sends only what it can run', async (nodes, options, text) => {
   const view = await mount([...nodes]);
@@ -52,4 +57,19 @@ test.each([[[], undefined, 'Upgrade it under Backend'], [['BlockSparseAttention'
 test('Beginner offers the same choice', async () => {
   await mount(both, true);
   expect([...choice().options].map(o => o.value)).toEqual(['', 'fast', 'overdrive']);
+});
+test('the default is sent only to a backend that has the node, and Normal stays Normal', async () => {
+  const view = await mount(both);
+  view.rerender(<I18nProvider><Workbench {...props} planVisible/></I18nProvider>);
+  await waitFor(() => expect(planned().options).toEqual({ speed: 'fast' }));
+  view.rerender(<I18nProvider><Workbench {...props}/></I18nProvider>);
+  fireEvent.change(choice(), { target: { value: '' } });
+  view.rerender(<I18nProvider><Workbench {...props} planVisible/></I18nProvider>);
+  await waitFor(() => expect(planned()).not.toHaveProperty('options'));
+});
+test('an old backend runs MiniMax H3 at normal speed', async () => {
+  const view = await mount([]);
+  view.rerender(<I18nProvider><Workbench {...props} planVisible/></I18nProvider>);
+  await waitFor(() => expect(document.querySelector('[data-plan-intent]')).not.toBeNull());
+  expect(planned()).not.toHaveProperty('options');
 });

@@ -112,7 +112,7 @@ import { useQueueObserver, useRunQueue } from './useRunQueue';
 import { useMovieChain, useMovieChainObserver } from './useMovieChain';
 import { useContinuityRunner } from './useContinuityRunner';
 import { imageIntent, musicIntent, videoIntent } from './workbenchIntents';
-import { isSpeed, speedFamilies, speedNodes, speedPlan, speedText, speeds } from '../../lib/overdrive';
+import { isSpeed, speedFamilies, speedNodes, speedOf, speedPlan, speedText, speeds } from '../../lib/overdrive';
 import { AspectPicker, resolutionLabel } from './AspectPicker';
 import { aspects, aspectOf, exactResolutions, exactTarget, namedResolutions, scalingModes, canvasSize, scaleInput, validCanvas, type Size, type ScalingMode } from '../../lib/resolution';
 import { Sam3Controls, samTargets } from './Sam3Controls';
@@ -864,7 +864,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
  const lyingSigmaMissing=lyingSigmaActive&&choices?(lyingSigmaCustom?lyingSigmaSamplingNodes.slice(0,1):lyingSigmaSamplingNodes).filter(n=>!choices.nodes.includes(n)):[];
  const lyingSigmaUnavailable=lyingSigmaIssue?t(`studio.run.lyingSigma.${lyingSigmaIssue}`):lyingSigmaMissing.length?t('studio.run.lyingSigma.missing'):undefined;
  const speedKnown=isVideo&&speedFamilies.includes(family?.id??'');
- const options=runOptions(optionsPref,choices,speedKnown);
+ const options=runOptions(optionsPref,choices,speedKnown?family?.id:undefined);
  // Multi-pass (Options): LTX and music have none, which the card and the plan say; on other models a conflict blocks Run.
  const multiPref=optionsPref.multiPass??defaultMultiPass;
  const multiPassNone=isMusic?t('studio.run.multiPass.music'):videoFamily==='ltx-2'?t('studio.run.multiPass.ltx'):'';
@@ -2278,7 +2278,7 @@ const promptTools=forgeContext&&<>
   if(wizard.cfg!==undefined&&Number.isFinite(wizard.cfg))setCfg(wizard.cfg);
   // Movie Maker with the movie's own settings: the shot's Steps/CFG/sampler/scheduler (Beginner reapplies them below after its model reset).
   if(wizard.sampling)applySampling(wizard.sampling);
-  if(wizard.wizard==='movie')setOptions(v=>({...v,speed:wizard.speed??''}));
+  if(wizard.wizard==='movie')setOptions(v=>({...v,speed:wizard.speed==='normal'?'':wizard.speed}));
   setPositive(wizard.positive);setError('');
   // A hand-over that asked to run starts one commit later, so Run builds its intent from the draft that was just applied.
   const maskTargets=wizard.run&&wizard.source==='edit'&&wizard.edit==='inpaint'&&wizard.mask?samTargets(wizard.mask):[];
@@ -2810,10 +2810,11 @@ const promptTools=forgeContext&&<>
  const stepsField=family?.stepChoices?<label className="wb-field"><span>{t('studio.run.steps')}</span><select data-num="steps" value={steps} onChange={e=>editSteps(Number(e.target.value))}>{family.stepChoices.map(n=><option key={n} value={n}>{n}</option>)}</select></label>:num('steps',sigmas?sigmas.length-1:steps,editSteps,1,150,1,sigmas&&t('studio.run.customSchedule.hint'),true);
  const cfgField=num('cfg',cfg,editCfg,0,30,0.5,undefined,true);
  const samplingFields=<>{stepsField}{cfgField}</>;
- const speedRun=speedPlan({family:family?.id,speed:options?.speed,steps,sampler,scheduler,shiftVideo:video.shiftVideo,width:outputSize.width,height:outputSize.height,frames,compile:!!options?.compile,cache:!!options?.cache,multiPass:multiPassOn,continuity:continuityOn});
+ const speedRun=speedPlan({family:family?.id,speed:options?.speed,steps,sampler,scheduler,shiftVideo:video.shiftVideo,width:outputSize.width,height:outputSize.height,frames,compile:!!options?.compile,cache:!!options?.cache,multiPass:multiPassOn,dials:activeDials(dials).length>0,continuity:continuityOn});
  // A backend without the nodes: the choice stays, the line says what is missing.
- const speedNote=!optionsPref.speed?'':choices&&!choices.nodes.includes(speedNodes.sparse)?t('studio.speed.noNode'):optionsPref.speed==='overdrive'&&choices&&!choices.nodes.includes(speedNodes.grow)?t('studio.speed.noGrow'):speedText(speedRun,t);
- const speedField=speedKnown?<label className={beginner?'beginner-control-label':'wb-field wb-wide'}><span>{t('studio.run.opt.speed')}</span><select data-speed value={optionsPref.speed??''} title={t('studio.speed.help')} onChange={e=>setOptions({...optionsPref,speed:isSpeed(e.target.value)?e.target.value:''})}><option value="">{t('studio.speed.off')}</option>{speeds.map(s=><option key={s} value={s}>{t(`studio.speed.${s}`)}</option>)}</select>{speedNote&&<small data-speed-note>{speedNote}</small>}</label>:null;
+ const speedNow=speedOf(optionsPref.speed,family?.id);
+ const speedNote=!speedNow?'':choices&&!choices.nodes.includes(speedNodes.sparse)?t('studio.speed.noNode'):speedNow==='overdrive'&&choices&&!choices.nodes.includes(speedNodes.grow)?t('studio.speed.noGrow'):speedText(speedRun,t);
+ const speedField=speedKnown?<label className={beginner?'beginner-control-label':'wb-field wb-wide'}><span>{t('studio.run.opt.speed')}</span><select data-speed value={speedNow} title={t('studio.speed.help')} onChange={e=>setOptions({...optionsPref,speed:isSpeed(e.target.value)?e.target.value:''})}><option value="">{t('studio.speed.off')}</option>{speeds.map(s=><option key={s} value={s}>{t(`studio.speed.${s}`)}</option>)}</select>{speedNote&&<small data-speed-note>{speedNote}</small>}</label>:null;
  const schedulerField=sigmas?<label className="wb-field"><span>{t('studio.recipe.scheduler')}</span><select value="custom" disabled title={t('studio.run.customSchedule.hint')}><option value="custom">{t('studio.run.customSchedule')}</option></select></label>
        :pick('studio.recipe.scheduler',scheduler,choices?.schedulers??[],setScheduler,loadChoices);
  const pair=(left:ReactNode,right:ReactNode)=><div className="wb-controls wb-wide">{left}{right}</div>;

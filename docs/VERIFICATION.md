@@ -1,5 +1,24 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Speed for LTX, Wan and long H3 schedules (UX-34, 0.4.35, 2026-12-26)
+
+Windows, 16 GB Ada card, ComfyUI 0.49, INT8 models, one seed, first-frame clips; files in `dasiwa-bench`, h3-v6, 2026-12-26-fast-families. Total time (sampling):
+
+| Clip | Normal | Spark 20 % | Sol 1.3 | Sol + H3 Cache 0.05 |
+|---|---|---|---|---|
+| Wan 2.2, 832x480 / 1280x720, 81 frames, 4 steps | 46 / 143 s | 29 / 76 s | 28 / 72 s | - |
+| LTX 2.3, 1280x704, 121 / 241 frames, 8 steps | 73 / 135 s | 57 / 110 s | 53 / 103 s | - |
+| LTX 2.5, 1280x704, 241 frames, 15 steps, CFG 3.5 | 285 s (234) | 237 s (191) | 223 s (177) | - |
+| H3 v6, 1344x768, 158 frames, 30 steps, two scenes | 737 / 735 s | - | 394 / 395 s | 213 / 213 s |
+| H3 v6 turbo, RefMod singer, anchored song, 832x480, 345 / 294 frames | 411 / 360 s | - | 324 / 294 s | - |
+
+- **Sol on LTX 2.3** dropped the first frame in one of three clips (another street, another bike). Spark follows the normal clip closely on LTX and Wan, so DEAS uses it there.
+- **Song:** the singing lies 4 ms (scene 1) and 8 ms (scene 3) beside the song, the same at both speeds, over the whole clip.
+- **Speech** is recognised in all H3 and LTX 2.3 clips. LTX 2.5 adds words of its own at normal speed, too.
+- **From DEAS's own compiler:** LTX 2.3 126 s, Wan 89 s, LTX with two passes 121 s to 87 s, same pictures as the bench graphs.
+- **Gates:** typecheck, core, Clippy (Linux), Rust 2,883 passed, full UI run 3,361 passed in two of three runs, one changing failure in the third.
+- **Not checked:** the owner's eye, a whole film, LTX continuations, other cards, native clicks.
+
 ## Speed: Fast and Overdrive for MiniMax H3 (UX-34, 0.4.35, 2026-12-26)
 
 Real runs on Windows (16 GB Ada card, 31 GB RAM, ComfyUI 0.49, v6 GXS3 turbo INT8, 8 steps, Comfy Kitchen attention). Finding the settings: three scenes, one seed, in `dasiwa-bench`, h3-v6, 2026-12-26-overdrive-win. The table is from graphs of DEAS's own compiler, sent to a throwaway backend (2026-12-26-overdrive-deas):

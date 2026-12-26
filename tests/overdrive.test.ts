@@ -17,9 +17,10 @@ test('a speed is used only where it was measured, and the plan says why not', ()
   assert.deepEqual(speedPlan({ ...turbo, speed: undefined }), { sparse: false });
   assert.deepEqual(speedPlan({ ...turbo, speed: 'fast' }), { sparse: true });
   assert.deepEqual(speedPlan(turbo), { sparse: true, coarse: { width: 896, height: 512, steps: 3 } });
+  assert.deepEqual(speedPlan({ ...turbo, steps: 30 }), { sparse: true, cache: true });
   for (const [change, leftOut, sparse] of [
-    [{ family: 'ltx-2' }, 'family', false], [{ compile: true }, 'compile', false], [{ transition: true }, 'transition', false],
-    [{ steps: 30 }, 'steps', true], [{ sampler: 'res_multistep' }, 'schedule', true], [{ shiftVideo: 1 }, 'schedule', true],
+    [{ family: 'minimax-h3-hyperflow' }, 'family', false], [{ family: 'ltx-2' }, 'fastOnly', true], [{ family: 'wan', frames: 81 }, 'fastOnly', true], [{ width: 512, height: 512, frames: 90 }, 'tiny', false], [{ compile: true }, 'compile', false], [{ transition: true }, 'transition', false],
+    [{ steps: 15 }, 'steps', true], [{ steps: 30, dials: true }, 'dials', true], [{ sampler: 'res_multistep' }, 'schedule', true], [{ shiftVideo: 1 }, 'schedule', true],
     [{ cache: true }, 'cache', true], [{ multiPass: true }, 'multiPass', true], [{ continuity: true }, 'continuity', true], [{ width: 96, height: 64, frames: 90000 }, 'size', true], [{ width: 832, height: 480, frames: 124 }, 'small', true],
   ] as const) assert.deepEqual(speedPlan({ ...turbo, ...change }), { sparse, leftOut }, leftOut);
 });

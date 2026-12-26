@@ -1,3 +1,4 @@
+import { activeDials } from '../../lib/dials';
 import { speedPlan, speedText } from '../../lib/overdrive';
 import { savedSize } from '../../lib/resolution';
 import type { ReactNode } from 'react';
@@ -29,7 +30,7 @@ export function RunPlan({intent,pipeline,notices,outputRoot,inputNotes=[]}:{inte
  const yesNo=(v:boolean)=>t(v?'studio.plan.yes':'studio.plan.no');
  const run=intent&&!isMusicIntent(intent)&&isVideoIntent(intent)?intent:undefined,speedNow=run?.options?.speed;
  const h3=run&&'h3' in run?run.h3:undefined;
- const speed=run&&speedPlan({family:run.family,speed:speedNow,steps:run.steps,sampler:run.sampler,scheduler:run.scheduler,shiftVideo:h3?.shiftVideo??0,width:run.width,height:run.height,frames:run.frames,compile:!!run.options?.compile,cache:!!run.options?.cache,multiPass:!!run.multiPass,continuity:!!h3?.continuity&&(h3.continuity.capture===true||!!h3.continuity.sourceId),transition:!!h3&&'transition' in h3&&!!h3.transition});
+ const speed=run&&speedPlan({family:run.family,speed:speedNow,steps:run.steps,sampler:run.sampler,scheduler:run.scheduler,shiftVideo:h3?.shiftVideo??0,width:run.width,height:run.height,frames:run.frames,compile:!!run.options?.compile,cache:!!run.options?.cache,multiPass:!!run.multiPass,dials:'dials' in run&&activeDials(run.dials??[]).length>0,continuity:!!h3?.continuity&&(h3.continuity.capture===true||!!h3.continuity.sourceId),transition:!!h3&&'transition' in h3&&!!h3.transition});
  const optionRows=(o:NonNullable<JobIntent['options']>)=><>
   {o.attention&&row('studio.run.opt.attention',o.attention)}{o.sage&&row('studio.run.opt.attention',o.sage)}
   {o.cache&&<>{row('studio.run.opt.cache',o.cache.node)}{row('studio.run.opt.cache.threshold',o.cache.threshold)}</>}

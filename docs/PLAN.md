@@ -1390,14 +1390,15 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 **Measured on Windows** (16 GB Ada card, v6 GXS3 turbo INT8, 1344x768, 158 frames, 8 steps; three scenes, one seed; `dasiwa-bench`, h3-v6, 2026-12-26-overdrive-win): today 214 s; *Fast* = Sol 1.3, 124 s; *Overdrive* = Sol 1.3 with 3 spectral steps, 102 s; the most, Sol 1.8 at 6 steps with 2 spectral steps, 75 s with coarser texture in fast motion. 4 steps leave a mesh pattern. INT8, W6A8 and W4A8 are equally fast there too.
 
 - [ ] **34a Measure, the rest:** the owner's eye on the comparison videos; singing with the anchored song (sound offset); references and RefMods; longer scenes (14 s); the 32 GB Blackwell card, also with NVFP4; more than one seed.
-**Landed in 0.4.35:** `options.speed` = `fast`/`overdrive` for MiniMax H3 videos (`overdrive.rs`, mirrored by `overdrive.ts`; node `overdrive.py`), in Generate, Beginner and Movie Maker, with the reason whenever less is used. The settings of the run decide, not the name: small first steps only up to 10 steps with euler/simple, while sigma stays at 0.94 or higher, from 24,000 video tokens. Sol sits in front of the Dial Rack, which it would replace behind it. HyperFlow has no measured settings.
+**Landed in 0.4.35:** `options.speed` = `fast`/`overdrive` (`overdrive.rs`, mirrored by `overdrive.ts`; node `overdrive.py`), in Generate, Beginner and Movie Maker, with the reason whenever less is used. The settings of the run decide, not the name. *Fast*: Sol for MiniMax H3 (its default, owner 2026-12-26), Spark for LTX 2.3/2.5 and Wan 2.2, where Sol let go of the first frame. *Overdrive*, H3 only: small first steps up to 10 steps, H3 Cache from 20 steps. Sol sits in front of the Dial Rack, which it would replace behind it. HyperFlow has no measured settings.
 
-**Owner's verdict 2026-12-26:** Fast is more consistent, with the better picture and sound. New families get Fast first; small first steps are not extended to them without a new request.
+**Owner's verdict 2026-12-26:** Fast is more consistent than Overdrive with small steps, with the better picture and sound. New families get Fast first.
 
-- [ ] **34b Acceptance of Fast:** RefMods, a sung scene of 14 s, a whole film; the 32 GB card; native clicks; the Agent API has no control for it yet.
-- [ ] **34g Schedules of 20 steps and more:** Sol with H3 Cache, perhaps spectral; measure first. Between 11 and 20 steps Sol alone.
+- [ ] **34b Acceptance:** the owner's eye on LTX, Wan and the 30-step clips (`dasiwa-bench`, 2026-12-26-fast-families): should Fast be the default for LTX and Wan too, and may Fast use the cache from 20 steps on? A whole film; LTX continuations; the 32 GB card; native clicks; the Agent API has no control for it yet.
+- [ ] **34h References of H3 sparse too** (`text_and_audio`): one sung RefMod scene 324 s to 290 s, face and sync unchanged; needs more scenes before it is used.
+- [ ] **34i LTX 2.5 decoding on 16 GB:** 121 frames at 1280x704 took over 400 s to decode, 241 frames 50 s, at every speed, in graphs sent straight to the backend. Find out whether the automatic streamed decode covers it.
 - [ ] **34c Choice of the quant:** the largest of INT8, W6A8, W4A8 of the *same* model that fits the free VRAM; NVFP4 only on cards with hardware for it. Never another model without saying so.
-- [ ] **34e Other families** after H3, each measured before it is offered: LTX and Wan (Sol has the needed head width of 128 there; it stays dense below 12,288 tokens), then pictures from about 3 megapixels up (Flux, Qwen Image 2.1, Krea 2), where the spectral papers report the largest gains. Not SDXL or SD 1.5.
+- [ ] **34e Pictures** from about 3 megapixels up (Flux, Qwen Image 2.1, Krea 2): sparse attention stays off below 12,288 tokens. Each measured before it is offered. Not SDXL or SD 1.5.
 - [ ] **34f Tela as an optional engine:** decide only after 34a, on the same scenes.
 
 ### 4.7 Library and downloads backlog

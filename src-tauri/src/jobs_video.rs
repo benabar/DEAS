@@ -748,7 +748,7 @@ pub(crate) fn dial_row_active(r: &Value) -> bool {
 }
 
 /// Rack rows that do something: on, with a non-zero strength (`MAIDialRack.execute` drops the rest).
-fn active_dials(i: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn active_dials(i: &Value) -> impl Iterator<Item = &Value> {
     i["dials"]
         .as_array()
         .into_iter()

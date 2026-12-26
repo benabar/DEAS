@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { RecipeAllowlist, RunOptions } from '../../lib/execution';
-import { isSpeed, speedNodes, type Speed } from '../../lib/overdrive';
+import { isSpeed, speedNodes, speedOf, type Speed } from '../../lib/overdrive';
 import { defaultOutputNaming, outputNamingTemplate, outputPrefix } from '../../lib/outputNaming';
 import builtinFamilies from '../../families/builtin.json' with { type: 'json' };
 import { isMultiPassPref, maxPasses, defaultMultiPass, type MultiPassPref } from '../../lib/multiPass';
 import { audioBitrates, audioCodecs, bitDepths, defaultVideoOutput, isVideoOutput, videoCodecs, videoContainers, type VideoOutput } from '../../lib/videoIntent';
 
 /** Remembered Options tab state; only what the backend lists is ever submitted. `attention` is `a:<ModelAttentionBackend>`, `s:<Sage mode>` or '' (launch default). `sigmas` is the custom schedule text ('' = the model's own, if any). */
-export interface OptionsPref { /** Generate → Speed. */ speed?:''|Speed; attention:string; vae:'full'|'tiled'; tile:number; cache:''|'EasyCache'|'LazyCache'; threshold:number; compile:string; sigmas?:string; outputNaming?:string; /** Feed-forward chunking headroom for video (0 = off; 1 ≈ 24 GB … 4 ≈ 8 GB, the DaSiWa workflows' table). */ chunkHeadroom?:number; output?:VideoOutput; enhancedPreview?:boolean; /** Image runs write to the backend's temp folder, not the Output folder (default off). */ previewOnly?:boolean; /** Samples the finished generation again (default off; absent = off). */ multiPass?:MultiPassPref }
+export interface OptionsPref { /** Generate → Speed; absent = the family's default (`speedOf`). */ speed?:''|Speed; attention:string; vae:'full'|'tiled'; tile:number; cache:''|'EasyCache'|'LazyCache'; threshold:number; compile:string; sigmas?:string; outputNaming?:string; /** Feed-forward chunking headroom for video (0 = off; 1 ≈ 24 GB … 4 ≈ 8 GB, the DaSiWa workflows' table). */ chunkHeadroom?:number; output?:VideoOutput; enhancedPreview?:boolean; /** Image runs write to the backend's temp folder, not the Output folder (default off). */ previewOnly?:boolean; /** Samples the finished generation again (default off; absent = off). */ multiPass?:MultiPassPref }
 const tiles=[256,512,768,1024];
 const headrooms=[0,1,2,3,4];
 const namingPlaceholders=['type','date_yyyy-mm-dd','time','seed','model'];
 // Threshold 0.05: the nodes' own 0.2 (tuned for video DiTs) ruined SDXL images in a real run; 0.05 kept them coherent.
-export const defaultOptions:OptionsPref={speed:'',attention:'',vae:'full',tile:512,cache:'',threshold:0.05,compile:'',sigmas:'',outputNaming:defaultOutputNaming,chunkHeadroom:0,output:defaultVideoOutput,previewOnly:false,multiPass:defaultMultiPass};
+export const defaultOptions:OptionsPref={attention:'',vae:'full',tile:512,cache:'',threshold:0.05,compile:'',sigmas:'',outputNaming:defaultOutputNaming,chunkHeadroom:0,output:defaultVideoOutput,previewOnly:false,multiPass:defaultMultiPass};
 /** Known model-fixed schedules come from the family plugin (e.g. Qwen Image 2.1 Turbo's saved 8-step sigmas). */
 export const sigmaPresets=(builtinFamilies as {id:string;name:string;sigmas?:number[]}[]).filter(f=>f.sigmas).map(f=>({id:f.id,name:f.name,sigmas:f.sigmas!}));
 export const sigmaText=(s:readonly number[])=>s.join(', ');
@@ -36,9 +36,10 @@ const noTriton=(allow:Allow|null,backend:string)=>backend==='inductor'&&allow?.t
 const startupKitchen=(allow:Allow|null,backend:string)=>backend==='inductor'&&allow?.attentionCompileUnsafe===true;
 
 /** Intent `options` from the remembered state. Choices a read backend does not list are left out; an unread backend leaves the check to native preparation. */
-export function runOptions(p:OptionsPref,allow:Allow|null,/** The family has measured speed settings. */ fast=false):RunOptions|undefined{
+export function runOptions(p:OptionsPref,allow:Allow|null,/** Model family id of a video, when it has measured speed settings. */ speedFamily?:string):RunOptions|undefined{
  const has=(node:string)=>!allow||allow.nodes.includes(node);
  const listed=(list:readonly string[]|undefined,v:string)=>!allow||!!list?.includes(v);
+ const speed=speedFamily&&speedOf(p.speed,speedFamily); // the default never blocks a backend that does not know the node
  const kind=p.attention.slice(0,2),value=p.attention.slice(2);
  const o:RunOptions={
   ...(kind==='a:'&&has('ModelAttentionBackend')&&listed(allow?.attention,value)?{attention:value}:{}),
@@ -46,7 +47,7 @@ export function runOptions(p:OptionsPref,allow:Allow|null,/** The family has mea
   ...(p.cache&&has(p.cache)?{cache:{node:p.cache,threshold:p.threshold}}:{}),
   ...(p.compile&&!kitchen(p)&&!startupKitchen(allow,p.compile)&&has('TorchCompileModel')&&listed(allow?.compile,p.compile)&&!noTriton(allow,p.compile)?{compile:p.compile}:{}),
   ...(p.vae==='tiled'&&has('VAEDecodeTiled')?{vaeTile:p.tile}:{}),
-  ...(fast&&p.speed&&has(speedNodes.sparse)?{speed:has(speedNodes.grow)?p.speed:'fast' as const}:{}),
+  ...(speed&&(p.speed?has(speedNodes.sparse):allow?.nodes.includes(speedNodes.sparse))?{speed:has(speedNodes.grow)?speed:'fast' as const}:{}),
  };
  return Object.keys(o).length?o:undefined;
 }

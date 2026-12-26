@@ -103,7 +103,7 @@ export const MIX_LIMITS = { levelDb: [-40, 6], duckDb: [0, 30], fadeSeconds: [0,
 export interface MovieLora { name: string; strength: number }
 export interface ShotSampling { steps?: number; cfg?: number }
 /** Generation settings for the whole movie: `movie` = the movie's own (resolution choice, Steps/CFG of the default model, unset = that model's starting values); `generate` = Generate's own settings for the model. `model` is the default video model's file name. */
-export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the MiniMax H3 scenes (`overdrive.ts`). */ speed?: 'fast' | 'overdrive'; /** Dials every MiniMax H3 scene without its own list is made with. */ dials?: DialRow[] }
+export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the scenes (`overdrive.ts`); unset = the default of the scene's model. */ speed?: 'normal' | 'fast' | 'overdrive'; /** Dials every MiniMax H3 scene without its own list is made with. */ dials?: DialRow[] }
 /** Generate's own bounds for Steps and CFG (Workbench `stepsField`/`cfgField`). */
 export const SAMPLING_LIMITS = { steps: [1, 150], cfg: [0, 30] } as const;
 export const MUSIC_TEXT_LIMITS = { lyrics: 4000, timed: 20000, language: 16, preset: 60, bpm: [10, 300], seconds: [1, 600] } as const;
@@ -288,7 +288,7 @@ export function renderProblem(x: unknown): string | undefined {
   if (v.family !== undefined && (!isSceneFamily(v.family) || v.model === undefined)) return 'bad model family';
   if (v.resolution !== undefined && (typeof v.resolution !== 'string' || v.resolution.length < 1 || v.resolution.length > 20)) return 'bad resolution';
   if (v.dials !== undefined && !isDialRows(v.dials)) return 'bad dials';
-  if (v.speed !== undefined && !isSpeed(v.speed)) return 'bad speed';
+  if (v.speed !== undefined && v.speed !== 'normal' && !isSpeed(v.speed)) return 'bad speed';
   return samplingOk(v) ? undefined : 'bad sampling';
 }
 /** Parses stored text; throws a readable error instead of half-loading a damaged or newer manifest. */

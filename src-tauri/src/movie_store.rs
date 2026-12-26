@@ -213,7 +213,7 @@ fn sampling_ok(v: &Value, extra: &[&str]) -> bool {
 /// Same rules as `movieManifest.ts::renderProblem`.
 fn render_ok(v: &Value) -> bool {
     sampling_ok(v, &["source", "model", "family", "resolution", "dials", "speed"])
-        && v.get("speed").is_none_or(|s| s == "fast" || s == "overdrive")
+        && v.get("speed").is_none_or(|s| s == "normal" || s == "fast" || s == "overdrive")
         && v.get("dials").is_none_or(dials_ok)
         && v["source"]
             .as_str()

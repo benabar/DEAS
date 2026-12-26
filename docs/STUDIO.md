@@ -794,12 +794,23 @@ The **Metadata** button in the preview's top strip (shown while an image or job 
 
 Generate has aspect and resolution pickers with automatic reference aspect only for media-input pipelines, Director ratios plus ultrawide/portrait formats, custom ratios, one native/model-default resolution derived from the active model family, resolution/megapixel presets through 4K, custom megapixels and exact width × height. Preset names use the Director pixel-budget convention, not a guaranteed fixed vertical edge. Steps, CFG, Denoise, Context padding and Mask Blur have a slider under their number field; both edit the same value. Dimensions snap to the selected family’s declared grid (SDXL 64, H3/LTX 32, Wan 16); entering width/height explicitly overrides automatic aspect. Existing remembered dimensions remain fixed until another mode is selected.
 
-**Speed** (0.4.35, MiniMax H3 videos; also in Beginner, and for a film in step 1 of Movie Maker): *Normal*, *Fast* or *Overdrive*.
+**Speed** (0.4.35, MiniMax H3, LTX 2.3/2.5 and Wan 2.2 videos; also in Beginner, and for a film in step 1 of Movie Maker): *Normal*, *Fast* or *Overdrive*. MiniMax H3 starts with **Fast**, the others with *Normal*.
 
-- **Fast** uses sparse attention (Sol): each part of the video looks closely only at what matters to it, prompt, references and sound stay exact. About 40 % less time, nearly the same quality.
-- **Overdrive** is Fast, and the first steps run on a canvas of about two thirds, because fine detail is still hidden in the noise there. About half the time, but picture and sound are less consistent than with Fast: good for trying things out, use Fast for the result. It is for turbo runs: up to 10 steps with *euler* and *simple*. DEAS goes by the settings of the run, not by the name of the model, so a normal model with a turbo LoRA counts too.
-- The line under the choice says what happens in this run. Overdrive becomes Fast by itself with more steps, for small clips (where it saves nothing), in Continuity and Seamless takes, and together with Multi-pass or a step cache. With torch.compile the speed stays normal. The Run Plan lists it, and *Use these settings* brings it back.
-- Measured on a 16 GB card (1344×768, 6.6 s, 8 steps): 214 s, 124 s and 102 s. Attention you choose under **Options** still applies where Sol does not work. Nothing has to be installed: Sol comes with ComfyUI (NVIDIA RTX 20 and newer; AMD untested), Overdrive needs one restart of the backend after the update.
+- **Fast** uses sparse attention: each part of the video looks closely only at what matters to it. For MiniMax H3 (Sol) prompt, references and sound stay exact. Recommended: much less time, steady picture and sound.
+- **Overdrive** (MiniMax H3 only) is quicker still, with less consistent picture and sound: good for trying things out. Up to 10 steps with *euler* and *simple* the first steps run on a canvas of about two thirds; from 20 steps on DEAS skips steps that change little. DEAS goes by the settings of the run, not by the name of the model, so a normal model with a turbo LoRA counts as turbo.
+- The line under the choice says what happens in this run. Overdrive becomes Fast by itself with 11 to 19 steps, for small clips, in Continuity and Seamless takes, and together with Multi-pass or a step cache. Clips too small to gain anything, and torch.compile, stay at normal speed. The Run Plan lists it, and *Use these settings* brings it back.
+- Measured on a 16 GB card:
+
+| Clip | Normal | Fast | Overdrive |
+|---|---|---|---|
+| MiniMax H3 turbo, 1344×768, 6.6 s, 8 steps | 214 s | 124 s | 102 s |
+| MiniMax H3, the same with 30 steps | 737 s | 394 s | 213 s |
+| MiniMax H3, singing RefMod, 832×480, 14 s | 411 s | 324 s | - |
+| Wan 2.2, 1280×720, 5 s, 4 steps | 143 s | 76 s | - |
+| LTX 2.3, 1280×704, 10 s, 8 steps | 135 s | 110 s | - |
+| LTX 2.5, 1280×704, 10 s, 15 steps | 285 s | 237 s | - |
+
+- Nothing has to be installed: sparse attention comes with ComfyUI (NVIDIA RTX 20 and newer; AMD untested), Overdrive needs one restart of the backend after the update. An older ComfyUI keeps the normal speed.
 
 **Exact sizes** (0.4.35): *720p exact*, *1080p exact*, *1440p exact* and *4K exact* in **Resolution** save exactly that many lines (the shorter edge, so 9:16 at *1080p exact* is 1080×1920), and *Exact · width × height* saves any even size you type. Models can only render sizes on their grid, so DEAS renders the next larger one and the saver cuts the few pixels too many, half on each side: 1920×1088 becomes 1920×1080. Nothing is rescaled. The line under the size says what is rendered and what is saved. The cut comes last, after upscaling, face refine, RTX and frame generation; a 2× upscale of *1080p exact* is 3840×2160, and H3 Regenerate at 1080P or 4K gives 1920×1080 or 3840×2160. Original and Processed, first/last frame pictures and memory-saving export are all cut. *Use these settings* and *Recent generations* bring the exact size back. Limits: edits that keep the size of their source ignore it, as they do the other resolutions; the Grid wizard, *Finish* for a saved H3 clip, projects and the Agent API still use the rendered size; and a saved 1080-line file used as a source is fitted to the model's grid again. The backend must be restarted once after the update.
 

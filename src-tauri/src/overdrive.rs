@@ -5,8 +5,12 @@ use serde_json::{json, Value};
 
 pub(crate) const SPARSE_NODE: &str = "BlockSparseAttention";
 pub(crate) const GROW_NODE: &str = "DEAS_OverdriveGrow";
+pub(crate) const CACHE_NODE: &str = "MiniMaxH3Cache";
 /// Steps from which a schedule is no longer a turbo one.
 const TURBO_STEPS: u64 = 10;
+/// Steps from which the step cache pays: 737 s to 213 s at 30 steps, together with the sparse attention.
+/// At 8 steps every skipped one shows.
+const CACHE_STEPS: u64 = 20;
 /// The first steps may be small as long as the noise stays at this level. Measured on MiniMax H3: clean
 /// at 0.943 and 0.952, petals and threads in the picture at 0.909.
 const COARSE_SIGMA: f64 = 0.94;
@@ -20,12 +24,30 @@ const SHAPE_ERROR: f64 = 0.01;
 /// 35,000 (1152x672, 6.6 s) took 80 s instead of 95 s.
 const COARSE_TOKENS: u64 = 24_000;
 
+/// Below this the node keeps to the dense attention, which is as quick there.
+const SPARSE_TOKENS: u64 = 12_288;
+
+/// Video tokens of a run; `None` = a family without measured settings.
+fn tokens(i: &Value) -> Option<u64> {
+    let n = |k: &str| i[k].as_u64().unwrap_or(0);
+    let (cell, latents) = match i["family"].as_str()? {
+        // 17 frames are 5 latent ones, the last 5 are 2.
+        "minimax-h3" => (32, n("frames") / 17 * 5 + 2),
+        "ltx-2" => (32, n("frames").saturating_sub(1) / 8 + 1),
+        "wan" => (16, n("frames").saturating_sub(1) / 4 + 1),
+        _ => return None,
+    };
+    Some(n("width") / cell * (n("height") / cell) * latents)
+}
+
 /// What a run's `options.speed` comes to.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Plan {
     pub(crate) sparse: bool,
     /// Width, height and number of the small first steps.
     pub(crate) coarse: Option<(u64, u64, u64)>,
+    /// Skips steps that change little.
+    pub(crate) cache: bool,
     /// Why something asked for is not used (`studio.speed.reason.*`; mirrored by overdrive.ts).
     pub(crate) left_out: Option<&'static str>,
 }
@@ -74,22 +96,28 @@ pub(crate) fn plan(i: &Value) -> Plan {
         left_out: Some(reason),
         ..Default::default()
     };
-    if i["family"] != "minimax-h3" {
+    let Some(tokens) = tokens(i) else {
         return out("family");
-    }
+    };
     if o.get("compile").is_some() {
         return out("compile");
     }
     if i["h3"].get("transition").is_some() {
         return out("transition");
     }
+    if tokens < SPARSE_TOKENS {
+        return out("tiny");
+    }
     let sparse = |left_out| Plan {
         sparse: true,
-        coarse: None,
         left_out,
+        ..Default::default()
     };
     if speed == "fast" {
         return sparse(None);
+    }
+    if i["family"] != "minimax-h3" {
+        return sparse(Some("fastOnly"));
     }
     let continuity = &i["h3"]["continuity"];
     if continuity["capture"] == true
@@ -107,6 +135,17 @@ pub(crate) fn plan(i: &Value) -> Plan {
         return sparse(Some("cache"));
     }
     let steps = i["steps"].as_u64().unwrap_or(0);
+    if steps >= CACHE_STEPS {
+        // Not measured with Dials, which change single steps on purpose.
+        if crate::jobs_video::active_dials(i).next().is_some() {
+            return sparse(Some("dials"));
+        }
+        return Plan {
+            sparse: true,
+            cache: true,
+            ..Default::default()
+        };
+    }
     if steps > TURBO_STEPS {
         return sparse(Some("steps"));
     }
@@ -118,16 +157,14 @@ pub(crate) fn plan(i: &Value) -> Plan {
         return sparse(Some("schedule"));
     }
     let edge = |k: &str| i[k].as_u64().unwrap_or(0);
-    // 17 frames are 5 latent ones, the last 5 are 2; a token covers 32 pixels each way.
-    let latents = edge("frames") / 17 * 5 + 2;
-    if edge("width") / GRID * (edge("height") / GRID) * latents < COARSE_TOKENS {
+    if tokens < COARSE_TOKENS {
         return sparse(Some("small"));
     }
     match small_canvas(edge("width"), edge("height")) {
         Some((w, h)) => Plan {
             sparse: true,
             coarse: Some((w, h, count)),
-            left_out: None,
+            ..Default::default()
         },
         None => sparse(Some("size")),
     }
@@ -136,14 +173,31 @@ pub(crate) fn plan(i: &Value) -> Plan {
 /// Sparse attention on the model. It belongs in front of the Dial Rack: both patch the transformer
 /// blocks, the rack wraps what it finds, this node replaces it.
 pub(crate) fn sparse_attention(g: &mut Value, id: &str, model: Value, i: &Value) -> Value {
-    if !plan(i).sparse {
+    let plan = plan(i);
+    if !plan.sparse {
         return model;
     }
-    // Prompt, references and sound stay exact (`exact_kv_and_rows`): without that the character changes.
-    g[id] = json!({"class_type":SPARSE_NODE,"inputs":{"model":model,"selection":"sol-attn","selection.tau":1.3,
-        "start_percent":0.0,"end_percent":1.0,"dense_blocks":"","min_tokens":12288,"extra_tokens":256,
-        "sink_conditioning":"exact_kv_and_rows","verbose":false}});
-    json!([id, 0])
+    let mut inputs = json!({"model":model,"start_percent":0.0,"end_percent":1.0,"dense_blocks":"",
+        "min_tokens":SPARSE_TOKENS,"extra_tokens":256,
+        // Prompt, references and sound of H3 stay exact: without that the character changes.
+        "sink_conditioning":"exact_kv_and_rows","verbose":false});
+    if i["family"] == "minimax-h3" {
+        inputs["selection"] = json!("sol-attn");
+        inputs["selection.tau"] = json!(1.3);
+    } else {
+        // Measured on LTX 2.3: Sol let go of the first frame, Spark stays with it. Wan is closer to its
+        // normal result with Spark, too.
+        inputs["selection"] = json!("spark-attn");
+        inputs["selection.keep_percent"] = json!(20.0);
+    }
+    g[id] = json!({"class_type":SPARSE_NODE,"inputs":inputs});
+    if !plan.cache {
+        return json!([id, 0]);
+    }
+    let cache = format!("{id}H");
+    g[&cache] = json!({"class_type":CACHE_NODE,"inputs":{"model":[id,0],"reuse_threshold":0.05,
+        "start_percent":0.15,"end_percent":0.9,"max_steps":2,"device":"auto","verbose":false}});
+    json!([cache, 0])
 }
 
 /// The first steps of sampler `5` on a smaller canvas: the Director and everything between it and the
@@ -263,6 +317,46 @@ mod tests {
     }
 
     #[test]
+    fn a_long_schedule_gets_the_step_cache_instead_of_small_steps() {
+        let mut i = turbo("overdrive");
+        i["steps"] = json!(30);
+        i["sampler"] = json!("res_multistep");
+        let g = compile(&i);
+        assert_eq!(g["ODH"]["class_type"], CACHE_NODE);
+        assert_eq!(g["ODH"]["inputs"]["model"], json!(["OD", 0]));
+        assert_eq!(g["D"]["inputs"]["fl2va_model"], json!(["ODH", 0]));
+        assert!(g.get("ODG").is_none());
+        i["options"]["speed"] = json!("fast");
+        assert!(compile(&i).get("ODH").is_none());
+    }
+
+    #[test]
+    fn ltx_and_wan_take_spark_on_every_model_they_sample() {
+        let mut ltx = crate::jobs_video::tests::ltx();
+        let mut wan = crate::jobs_video::tests::wan();
+        for (i, loaders) in [(&mut ltx, 1), (&mut wan, 2)] {
+            i["options"] = json!({"speed":"overdrive"});
+            assert_eq!(plan(i).left_out, Some("fastOnly"));
+            let g = compile(i);
+            let nodes: Vec<&Value> = g
+                .as_object()
+                .unwrap()
+                .values()
+                .filter(|n| n["class_type"] == SPARSE_NODE)
+                .collect();
+            assert_eq!(nodes.len(), loaders);
+            for n in nodes {
+                assert_eq!(n["inputs"]["selection"], "spark-attn");
+                assert!(n["inputs"].get("selection.tau").is_none());
+            }
+            assert!(g.get("ODG").is_none());
+        }
+        ltx["width"] = json!(832);
+        ltx["height"] = json!(480);
+        assert_eq!(plan(&ltx).left_out, Some("tiny"));
+    }
+
+    #[test]
     fn overdrive_samples_the_first_steps_small_and_hands_over() {
         let g = compile(&turbo("overdrive"));
         assert_eq!(g["ODCD"]["inputs"]["width"], 896);
@@ -301,9 +395,13 @@ mod tests {
         for (reason, change) in [
             (
                 "steps",
-                (&|i: &mut Value| i["steps"] = json!(30)) as &dyn Fn(&mut Value),
+                (&|i: &mut Value| i["steps"] = json!(15)) as &dyn Fn(&mut Value),
             ),
             ("schedule", &|i| i["sampler"] = json!("res_multistep")),
+            ("dials", &|i| {
+                i["steps"] = json!(30);
+                i["dials"] = json!([{"dial":"dials/h3_motion.safetensors","strength":1.5}]);
+            }),
             ("schedule", &|i| i["h3"]["shiftVideo"] = json!(1)),
             ("small", &|i| {
                 i["width"] = json!(832);
@@ -327,9 +425,15 @@ mod tests {
         for (reason, change) in [
             (
                 "family",
-                (&|i: &mut Value| i["family"] = json!("ltx-2")) as &dyn Fn(&mut Value),
+                (&|i: &mut Value| i["family"] = json!("minimax-h3-hyperflow"))
+                    as &dyn Fn(&mut Value),
             ),
             ("compile", &|i| i["options"]["compile"] = json!("inductor")),
+            ("tiny", &|i| {
+                i["width"] = json!(512);
+                i["height"] = json!(512);
+                i["frames"] = json!(90);
+            }),
         ] {
             assert_eq!(
                 left(change),

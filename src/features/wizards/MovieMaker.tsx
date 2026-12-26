@@ -13,7 +13,7 @@ import { recordShotRun, shotHandoff, type ShotEnv } from '../../lib/movieSegment
 import { chainHandoff, chainOf } from '../../lib/movieChainRun';
 import { MUSIC_FAMILIES, isRestrictedMusicFamily, lyricsFit, mixMusic, musicInfo, mixPlan, musicHandoff, musicSeconds, pickMusic, recordGeneratedMusic, recordScore, setMusicFields, setMusicLoras, setMusicOn, setMusicPrompt, styleText } from '../../lib/movieMusic';
 import { MUSIC_BPM, MUSIC_PRESETS, musicPreset, presetDialect, presetName, styleFor } from '../../lib/musicPresets';
-import { isSpeed, speeds } from '../../lib/overdrive';
+import { speedOf, speeds, type Speed } from '../../lib/overdrive';
 import { MOVIE_RESOLUTIONS, modelVariant, movieExact, movieRender, movieSize, shotSampling } from '../../lib/movieRender';
 import { SHOT_FAMILY } from '../../lib/movieSegments';
 import { aceLanguages } from '../../lib/musicIntent';
@@ -1123,10 +1123,10 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           <label className="forge-field movie-num"><span>{t('studio.run.cfg')}</span>
             <input type="number" data-movie-render-cfg min={SAMPLING_LIMITS.cfg[0]} max={SAMPLING_LIMITS.cfg[1]} step={0.1} value={movieSampling?.cfg ?? ''}
               onChange={e => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) change(m => setRender(m, { cfg: v })); }}/></label>
-          {!allLtx && <label className="forge-field"><span>{t('studio.run.opt.speed')}</span>
-            <select data-movie-render-speed value={render.speed ?? ''} title={t('studio.speed.help')} onChange={e => change(m => setRender(m, { speed: isSpeed(e.target.value) ? e.target.value : undefined }))}>
-              <option value="">{t('studio.speed.off')}</option>{speeds.map(s => <option key={s} value={s}>{t(`studio.speed.${s}`)}</option>)}
-            </select></label>}
+          <label className="forge-field"><span>{t('studio.run.opt.speed')}</span>
+            <select data-movie-render-speed value={render.speed ?? (speedOf(undefined, defaultFamily) || 'normal')} title={t('studio.speed.help')} onChange={e => change(m => setRender(m, { speed: e.target.value as 'normal' | Speed }))}>
+              <option value="normal">{t('studio.speed.off')}</option>{speeds.filter(s => !allLtx || s === 'fast').map(s => <option key={s} value={s}>{t(`studio.speed.${s}`)}</option>)}
+            </select></label>
           {(render.steps !== undefined || render.cfg !== undefined) && <button type="button" className="forge-ghost movie-render-reset" data-movie-render-reset title={t('wizards.movie.render.resetHint')} aria-label={t('wizards.movie.render.resetHint')}
             onClick={() => change(m => setRender(m, { steps: undefined, cfg: undefined }))}>{t('wizards.movie.render.reset')}</button>}
         </>
