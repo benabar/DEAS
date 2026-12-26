@@ -1,5 +1,20 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Release 0.4.35 (published)
+
+GitHub release `v0.4.35` (Latest), source commit `1c42cc8b974f98d269eeb94b216d4a108f9d2d56`, built locally from a clean worktree with `npm ci`, unsigned, without hosted CI. Glibc floor 2.39. The published files were downloaded again and match `SHA256SUMS`.
+
+- `deas-linux-amd64` `705ef3838b03c9f0402363c6113711cfe4580245872fd4bdfcda4ad2282ea983`
+- `deas.exe` `0a0b74abfb91ae88e06981515c9ef5f01bfa1a54eadc156c68936d76e6b36ff2`
+- `deas-linux-amd64.tar.gz` `3b9ce0ec34339b40ad26e36754b29d5dd99c77da84c22cab5329e03e1c889bb1`
+- `deas-windows-amd64.7z` `67da20e46d489efe4de32347d8809bc130927f742104898c62f89200cb802478`
+- `BUILD-MANIFEST.json` `e1690711d6bb0909c9680461e241c5fcc211b67086c0c1c748f4202ed5ee438a`
+- `SHA256SUMS` `946668e62a73fdc1eb41308ad6c03b1730659e03a6f8fe3ed65dd016d40d4c00`
+
+**Launched before publishing**, empty profile: Linux main window with content. **Windows was not launched** (test PC not reachable, cross-build accepted by the owner's rule); still to do for 0.4.33, 0.4.34 and 0.4.35.
+
+**Gates** on `878b5acc`: Rust serial 2,883 passed, Clippy (Linux and Windows target), fmt, typecheck, core, layout; full UI 3,361 passed in two of three runs, one changing failure in the third. After the player fix (frontend only): typecheck, core, and the wizard, media, analysis and player suites (307 passed).
+
 ## Movie Maker player stayed black (0.4.35, 2026-12-26)
 
 Owner report: a click on a scene opens its panel, but the clip stays black. Linux only (native player).

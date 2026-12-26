@@ -7,6 +7,7 @@
 - **Real 1080p.** Choose *720p*, *1080p*, *1440p* or *4K exact*, or type any even size. DEAS cuts the few pixels too many instead of saving 1088 lines, and scales nothing.
 - **Movie Maker:** RefMods and Dials for the whole film or one scene, as few scenes as possible (up to 15 seconds each), and film and music end together.
 - **Songs remember how they were made.** Drop a song DEAS made onto the preview, or press *Use these settings*, and style, lyrics, model and seed are back.
+- **Movie Maker on Linux:** clips in the scene and media panels play now instead of staying black.
 - **Fixes** for Finish, TVE and Movie Maker exports with clips whose sound or picture breaks off, also with FFmpeg 4.4 and 6.1, and for environments moved to another drive.
 - **Restart the backend once** after the update.
 
