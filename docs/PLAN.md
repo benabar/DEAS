@@ -1377,7 +1377,7 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 | Fewer turbo steps | another tester: 6 to 4 steps, 147 s to 106 s | by hand |
 | Comfy Kitchen INT8 attention, fp16 accumulation | 180 to 240 s against 335 to 443 s a scene | yes, *Speed+* startup preset |
 | Sparse attention (`BlockSparseAttention`, no trained weights needed) | measured 2026-12-26: 214 s to 138 s (Spark 20 %), 124 s (Sol 1.3), 116 s (Sol 1.8), clean in three scenes. Prompt and sound must stay exact (`sink_conditioning` as it is), else the character changes | no, but in the installed Core |
-| Step cache (`MiniMaxH3Cache`, `EasyCache`, `ForecastCache`) | measured at 8 steps: 214 s to 166 s, less than sparse attention; its author: 3 times at 20 steps | EasyCache/LazyCache only |
+| Step cache (`MiniMaxH3Cache`, `EasyCache`, `ForecastCache`) | measured at 8 steps: 214 s to 166 s, less than sparse attention. It runs together with Sol and spectral (102 s to 91 s, or 72 s at 0.15), but each skipped turbo step costs detail and brings the petals back, so it stays out of turbo setups. To be measured for schedules of 20 steps and more; its author: 3 times at 20 steps | EasyCache/LazyCache only |
 | Quant | INT8, W6A8 and W4A8 equally fast on a 16 GB Ada card (216 s), NVFP4 338 s; W6A8 closest to INT8. A smaller one only helps when the larger does not fit | by hand |
 | INT8 video VAE | 14 s of a clip | yes |
 | Sol VAE | excluded by the owner: visible seams (it saves 9 s) | to be kept out of Overdrive |
