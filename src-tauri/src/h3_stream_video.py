@@ -663,7 +663,9 @@ def decode_ltx25_stream(vae, video, sink, interrupt, log=print):
     windowed = ltx25_windowed(model)
     with torch.inference_mode(), mm.cuda_device_context(vae.device):
         whole = None
-        if needed <= free or not windowed:
+        # Never try a clip that does not fit: Windows then swaps GPU memory to RAM instead of failing,
+        # and the one-pass decode takes minutes (measured: 425 s instead of 59 s on 16 GB).
+        if needed <= free:
             try:
                 whole = model.decode(video.to(device=vae.device, dtype=vae.vae_dtype))
             except mm.OOM_EXCEPTION:
@@ -675,7 +677,8 @@ def decode_ltx25_stream(vae, video, sink, interrupt, log=print):
         if not windowed:
             log('WARN the clip does not fit on the GPU and this ComfyUI changed the LTX 2.5 decoder; '
                 "using ComfyUI's tiled decode, which needs the whole clip in RAM")
-            emit(vae.decode(video).movedim(-1, 1).mul(2).sub(1))
+            tile = 256 // model.decoder.spatial_upscale  # the size Core falls back to itself
+            emit(vae.decode_tiled(video, tile_x=tile, tile_y=tile, overlap=tile // 4).movedim(-1, 1).mul(2).sub(1))
             return
         latent = model.per_channel_statistics.un_normalize(video.to(device=vae.device, dtype=vae.vae_dtype))
         per_cell = needed / math.prod(video.shape[2:])

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.36 (unreleased)
+
+- **Changed: a scene's finished clip is at the top of its panel in Movie Maker**, so a click on the scene shows it without scrolling.
+- **Fixed: a safeguard against very slow LTX 2.5 decoding on Windows.** If a future ComfyUI changes its LTX 2.5 decoder, a clip that does not fit on the card is decoded in tiles right away; trying it in one piece first took 7 minutes instead of 25 seconds on a 16 GB card. Restart the backend once.
+
 ## 0.4.35
 
 - **Added: music video from a song (Movie Maker).** Choose a song and get a film for all of it. DEAS finds the beat and cuts the film there, reads the lyrics with their times, writes every scene to the words sung in it, and gives MiniMax H3 exactly that part of the song so the singer sings it in sync. The film's sound is your song itself, unchanged. Up to 15 minutes. See [Music video from a song](DARK-WIZARDS.md#music-video-from-a-song).
