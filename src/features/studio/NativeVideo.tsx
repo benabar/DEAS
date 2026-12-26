@@ -21,6 +21,20 @@ export type CompareMode='side'|'wipe'|'blend'|'difference';
 export type NativeCompare={path:string;mode:CompareMode;amount:number;/** Raise to fit the picture again. */fit:number;sound:'a'|'b'|'off'};
 const clock=(seconds:number)=>{const whole=Math.max(0,Math.floor(seconds));return `${Math.floor(whole/60)}:${String(whole%60).padStart(2,'0')}`;};
 const initial:NativeVideoStatus={position:0,duration:0,width:0,height:0,paused:true,muted:false,volume:100};
+/**
+ * WebKitGTK's overlay scrollbar takes no layout width but answers `elementFromPoint` with its scroll container. A player that is
+ * whole inside that container and only has the bar on its edge is not covered: without this it stays hidden (black) and paused.
+ */
+function onScrollbar(el:HTMLElement,r:DOMRect,hit:Element|null,x:number,y:number) {
+ let box=el.parentElement;
+ while(box&&!(/auto|scroll/.test(getComputedStyle(box).overflow)&&(box.scrollHeight>box.clientHeight||box.scrollWidth>box.clientWidth)))box=box.parentElement;
+ if(!box||hit!==box)return false;
+ const b=box.getBoundingClientRect();
+ return r.left>=b.left&&r.top>=b.top&&r.right<=b.right&&r.bottom<=b.bottom&&(x>=b.right-SCROLLBAR||x<=b.left+SCROLLBAR||y>=b.bottom-SCROLLBAR);
+}
+/** Widest strip an overlay scrollbar answers for, in CSS pixels (measured in WebKitGTK: 21). */
+const SCROLLBAR=24;
+
 export function NativeVideo({source,label,active=true,autoPlay=false,loop=false,onSize,onStatus,controlRef,muted,audioOnly=false,controls,resume,onTogglePlayback,frameStep=false,compare}:{source:VideoSource;label:string;active?:boolean;autoPlay?:boolean;loop?:boolean;onSize?:(w:number,h:number)=>void;onStatus?:(status:NativeVideoStatus)=>void;controlRef?:RefObject<NativeVideoControl|null>;muted?:boolean;audioOnly?:boolean;controls?:ReactNode;resume?:number;onTogglePlayback?:()=>void;
  /** Frame-step buttons, frame counter and the `,`/`.`/Shift+←/→ keys (PLAN L-07 F1). */
  frameStep?:boolean;compare?:NativeCompare}) {
@@ -50,7 +64,7 @@ export function NativeVideo({source,label,active=true,autoPlay=false,loop=false,
     const visible=r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&
      !document.hidden&&Array.from(document.querySelectorAll('dialog[open], [aria-modal="true"]')).every(modal=>modal.contains(el))&&
      Array.from(document.querySelectorAll('[role="dialog"]')).every(panel=>panel.contains(el)||!overlaps(panel))&&
-     [[r.left+1,r.top+1],[r.right-1,r.top+1],[r.left+1,r.bottom-1],[r.right-1,r.bottom-1],[r.left+r.width/2,r.top+r.height/2]].every(([x,y])=>el.contains(document.elementFromPoint(x,y)));
+     [[r.left+1,r.top+1],[r.right-1,r.top+1],[r.left+1,r.bottom-1],[r.right-1,r.bottom-1],[r.left+r.width/2,r.top+r.height/2]].every(([x,y])=>{const hit=document.elementFromPoint(x,y);return el.contains(hit)||onScrollbar(el,r,hit,x,y);});
     const bounds={x:Math.max(0,Math.round(r.left)),y:Math.max(0,Math.round(r.top)),width:Math.round(r.width),height:Math.round(r.height),visible,...(modes.current.audioOnly?{audioOnly:true}:{})};
     const key=JSON.stringify(bounds);
     if(key!==last){await invoke('native_video_update',{id:token,action:{kind:'bounds',...bounds}});last=key;}

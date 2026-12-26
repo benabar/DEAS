@@ -217,3 +217,21 @@ test('without frameStep the player has no step buttons, counter or key handling'
  fireEvent.keyDown(window,{key:'.'});
  expect(vi.mocked(invoke).mock.calls.filter(([c,a])=>c==='native_video_update'&&(a as {action:{kind:string}}).action.kind==='step')).toHaveLength(0);
 });
+test('an overlay scrollbar on the edge does not hide the picture, anything else over it does (Movie Maker scene panel)',async()=>{
+ const box={left:0,top:0,right:400,bottom:400,width:400,height:400,x:0,y:0,toJSON:()=>({})};
+ let surfaceRight=390,over:Element|null=null;
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){return (this.classList.contains('native-video-surface')?{...box,left:10,top:10,right:surfaceRight,bottom:200,width:surfaceRight-10,height:190}:box) as DOMRect;});
+ const ui=render(<div data-testid="scroller" style={{overflow:'auto'}}>{view()}</div>);
+ const scroller=screen.getByTestId('scroller'),surface=ui.container.querySelector('.native-video-surface')!;
+ Object.defineProperty(scroller,'scrollHeight',{configurable:true,value:900});Object.defineProperty(scroller,'clientHeight',{configurable:true,value:400});
+ Object.defineProperty(document,'elementFromPoint',{configurable:true,value:(x:number)=>over??(x>=385?scroller:surface)});
+ const last=()=>vi.mocked(invoke).mock.calls.filter(([c,a])=>c==='native_video_update'&&(a as {action:{kind:string}}).action.kind==='bounds').map(([,a])=>(a as {action:{visible:boolean}}).action.visible).at(-1);
+ await waitFor(()=>expect(last()).toBe(true));
+ over=document.body; // something else is on top
+ await waitFor(()=>expect(last()).toBe(false));
+ over=null;
+ await waitFor(()=>expect(last()).toBe(true));
+ surfaceRight=420; // cut off by the container: native pixels would paint outside it
+ await waitFor(()=>expect(last()).toBe(false));
+ Reflect.deleteProperty(document,'elementFromPoint');
+});

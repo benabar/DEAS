@@ -1,5 +1,15 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Movie Maker player stayed black (0.4.35, 2026-12-26)
+
+Owner report: a click on a scene opens its panel, but the clip stays black. Linux only (native player).
+
+- **Cause:** WebKitGTK's overlay scrollbar takes no layout width but answers `elementFromPoint` for 21 px at the right edge. The panel's padding was 12 px, so the player's two right-hand probe points hit the scroll container, and the player was reported as covered: hidden and paused.
+- **Reproduced** in the debug build of `878b5acc` with an isolated profile and a synthetic clip in a made scene: Play pressed, still `0:00 / 0:00`, black.
+- **Fix:** `NativeVideo` no longer counts the nearest scroll container's own edge strip (24 px) as a cover when the player is whole inside it; the panel has a 24 px gutter. A player cut off by its container or covered by anything else stays hidden.
+- **After:** the clip plays (position advances, picture checked in a window capture) at 1600×1000 and 1280×720; with the player fix alone and the old gutter it plays too.
+- Not run: the owner's own film, the other scrolling hosts of the player one by one.
+
 ## Speed for LTX, Wan and long H3 schedules (UX-34, 0.4.35, 2026-12-26)
 
 Windows, 16 GB Ada card, ComfyUI 0.49, INT8 models, one seed, first-frame clips; files in `dasiwa-bench`, h3-v6, 2026-12-26-fast-families. Total time (sampling):
