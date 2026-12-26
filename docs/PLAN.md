@@ -1392,7 +1392,9 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 - [ ] **34a Measure, the rest:** the owner's eye on the comparison videos; singing with the anchored song (sound offset); references and RefMods; longer scenes (14 s); the 32 GB Blackwell card, also with NVFP4; more than one seed.
 **Landed in 0.4.35:** `options.speed` = `fast`/`overdrive` for MiniMax H3 videos (`overdrive.rs`, mirrored by `overdrive.ts`; node `overdrive.py`), in Generate, Beginner and Movie Maker, with the reason whenever less is used. The settings of the run decide, not the name: small first steps only up to 10 steps with euler/simple, while sigma stays at 0.94 or higher, from 24,000 video tokens. Sol sits in front of the Dial Rack, which it would replace behind it. HyperFlow has no measured settings.
 
-- [ ] **34b Acceptance:** the owner's eye; RefMods, a sung scene of 14 s, a whole film; the 32 GB card; native clicks; the Agent API has no control for it yet.
+**Owner's verdict 2026-12-26:** Fast is more consistent, with the better picture and sound. New families get Fast first; small first steps are not extended to them without a new request.
+
+- [ ] **34b Acceptance of Fast:** RefMods, a sung scene of 14 s, a whole film; the 32 GB card; native clicks; the Agent API has no control for it yet.
 - [ ] **34g Schedules of 20 steps and more:** Sol with H3 Cache, perhaps spectral; measure first. Between 11 and 20 steps Sol alone.
 - [ ] **34c Choice of the quant:** the largest of INT8, W6A8, W4A8 of the *same* model that fits the free VRAM; NVFP4 only on cards with hardware for it. Never another model without saying so.
 - [ ] **34e Other families** after H3, each measured before it is offered: LTX and Wan (Sol has the needed head width of 128 there; it stays dense below 12,288 tokens), then pictures from about 3 megapixels up (Flux, Qwen Image 2.1, Krea 2), where the spectral papers report the largest gains. Not SDXL or SD 1.5.

@@ -15,7 +15,8 @@ Real runs on Windows (16 GB Ada card, 31 GB RAM, ComfyUI 0.49, v6 GXS3 turbo INT
 - **Dials** with Fast: the aura dial shows clearly. Behind the rack the sparse attention would have removed it.
 - **The node** equals the expansion of arXiv 2605.18736 to 1e-5 (`test_overdrive.py`, 5 tests).
 - **Gates:** typecheck, core, Clippy (Linux), Rust 2,881 passed, full UI run (3,359 passed in five of eight runs; the others had one or two changing failures. The version before it failed in two of five, side by side).
-- **Not checked:** RefMods, a sung scene, a film, the 32 GB card, AMD, native clicks. The pictures were judged by the assistant from still frames, not yet by the owner.
+- **Not checked:** RefMods, a sung scene, a film, the 32 GB card, AMD, native clicks.
+- **Owner's verdict on the clips (2026-12-26):** Fast is more consistent overall, with the better picture and sound. It is the recommended choice; Overdrive is described as one for trying things out.
 
 ## Exact output sizes (P-10, 0.4.35, 2026-12-26)
 
