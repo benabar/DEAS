@@ -330,17 +330,17 @@ class Ltx25DecodeTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, 'Not enough VRAM to decode this LTX 2.5 clip'):
             self.stream(module, torch, vae, latent)
 
-    def test_a_changed_core_decoder_falls_back_to_the_stock_decode(self):
+    def test_a_changed_core_decoder_goes_straight_to_the_tiled_stock_decode(self):
         from unittest.mock import patch
         module = owned()
         torch, vae = self.vae(free=1)
-        import comfy.model_management as mm
         self.assertTrue(module.ltx25_windowed(vae.first_stage_model), 'the installed Core matches the pin')
         latent, notes = torch.randn(1, 8, 2, 4, 4), []
         stock = torch.rand(1, 9, 128, 128, 3)
-        vae.decode = lambda samples: stock
+        vae.decode_tiled = lambda samples, tile_x, tile_y, overlap: stock if (tile_x, tile_y, overlap) == (8, 8, 2) else None
+        # Windows does not fail on a clip that does not fit, it swaps for minutes: the one-pass decode must not be tried.
         with patch.object(module, '_LTX25_PIN', 'other'), \
-                patch.object(vae.first_stage_model, 'decode', side_effect=mm.OOM_EXCEPTION('CUDA')):
+                patch.object(vae.first_stage_model, 'decode', side_effect=AssertionError('one-pass decode tried')):
             got = self.stream(module, torch, vae, latent, notes)
         self.assertLess((got - stock[0]).abs().max().item(), 1e-6)
         self.assertIn('changed the LTX 2.5 decoder', notes[0])

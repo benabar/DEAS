@@ -1,5 +1,26 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## LTX 2.5 decoding on 16 GB under Windows (UX-34i, 0.4.36, 2026-12-26)
+
+Windows, 16 GB Ada card, 32 GB RAM, ComfyUI 0.49, throwaway backend, 1280x704, 15 steps, one scene and seed. The streamed node got the graph's latent directly, with the guide frame still in it (8 frames more); graphs compiled by DEAS crop it.
+
+| Frames | ComfyUI's decode in one pass | DEAS's streamed decode, sound and saving included |
+|---|---|---|
+| 65 | 7 s | 18 s |
+| 121 | **425 s** | **59 s** |
+| 241 | 43 s (ran out of memory, then ComfyUI's own tiles) | 111 s |
+
+- **Cause:** 121 frames need about 24 GB. Windows does not fail then, it swaps GPU memory to RAM; only at 241 frames is that not enough either, and ComfyUI goes on with tiles.
+- **DEAS is not affected:** from 73 frames at this size on a 16 GB card it switches to the streamed decode by itself. 57 to 73 frames, just above and below that border, took 17 to 20 s streamed. The slow runs of UX-34 were graphs sent past DEAS.
+- **Picture** (saved AV1 files against the one-pass clip): streamed 42 to 32 dB, falling evenly; ComfyUI's tiles (512 px, 64 frames) drop to 27 dB at each time seam. No visible difference in a still.
+- **Found and fixed:** when ComfyUI changes its decoder, the streamed node cannot make its windows and tried the one-pass decode first, twice. It now goes to ComfyUI's tiles at once when the clip does not fit: 25 s on the card with a changed fingerprint. The fingerprint matches ComfyUI 0.49 and 0.50.
+- **Gates:** adapter tests (26).
+- **Not checked:** a run started from the DEAS window on Windows, other cards.
+
+## Movie Maker: the clip comes first (0.4.36, 2026-12-26)
+
+The finished clip leads the scene panel, at most 36 % of the window high. Debug build, isolated profile, synthetic clip: visible and playing right after the click, without scrolling, at 1600x1000 and 1280x720. Typecheck and wizard suites (130 passed).
+
 ## Release 0.4.35 (published)
 
 GitHub release `v0.4.35` (Latest), source commit `1c42cc8b974f98d269eeb94b216d4a108f9d2d56`, built locally from a clean worktree with `npm ci`, unsigned, without hosted CI. Glibc floor 2.39. The published files were downloaded again and match `SHA256SUMS`.
@@ -11,7 +32,7 @@ GitHub release `v0.4.35` (Latest), source commit `1c42cc8b974f98d269eeb94b216d4a
 - `BUILD-MANIFEST.json` `e1690711d6bb0909c9680461e241c5fcc211b67086c0c1c748f4202ed5ee438a`
 - `SHA256SUMS` `946668e62a73fdc1eb41308ad6c03b1730659e03a6f8fe3ed65dd016d40d4c00`
 
-**Launched before publishing**, empty profile: Linux main window with content. **Windows was not launched** (test PC not reachable, cross-build accepted by the owner's rule); still to do for 0.4.33, 0.4.34 and 0.4.35.
+**Launched before publishing**, empty profile: Linux main window with content. Windows was launched after publishing (2026-12-26, test PC, new folder and WebView profile, hashes compared): 0.4.33, 0.4.34 and 0.4.35 all show the interface and their version. The start in an existing profile is not covered.
 
 **Gates** on `878b5acc`: Rust serial 2,883 passed, Clippy (Linux and Windows target), fmt, typecheck, core, layout; full UI 3,361 passed in two of three runs, one changing failure in the third. After the player fix (frontend only): typecheck, core, and the wizard, media, analysis and player suites (307 passed).
 

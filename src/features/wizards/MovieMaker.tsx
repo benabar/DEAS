@@ -1426,6 +1426,8 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     </section>
     {panelScene && (() => { const g = panelScene, n = segments.indexOf(g); return <MoviePanel kind="scene" title={g.title.trim() || t('wizards.movie.scene.untitled', { n: String(n + 1) })} onClose={() => setPanel(null)}>
       <div className="wizards-step movie-scene-editor" key={g.id} data-movie-segment={g.id}>
+          {/* First: a click on a made scene shows its clip without scrolling. */}
+          {g.state === 'done' && (() => { const out = g.revisions.find(r => r.n === g.revision)?.result?.outputId; return out && /\.(mp4|webm|mkv|mov)$/i.test(out) ? <MoviePlayer path={out} media="video" toSrc={convertFileSrc} data-movie-shot-video/> : null; })()}
           <div className="wizards-row">
             {songMode(movie) && limits ? <label className="forge-note" title={t('wizards.movie.song.lengthHint')}>{t('wizards.movie.plan.segSeconds')} <input type="number" key={g.seconds} data-movie-seg-seconds min={limits.min} max={limits.max} step="any" defaultValue={Math.round((g.seconds ?? 0) * 1000) / 1000} disabled={!!g.locked}
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
@@ -1503,7 +1505,6 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           </div>
           {g.state === 'done' && !continued(g.id) && <p className="forge-note" data-movie-shot-again-note>{t('wizards.movie.shot.againHint')}</p>}
           {currentShotState?.id === g.id && currentShotState.error && <p className="error-message" role="alert" data-movie-shot-error>{currentShotState.error}</p>}
-          {g.state === 'done' && (() => { const out = g.revisions.find(r => r.n === g.revision)?.result?.outputId; return out && /\.(mp4|webm|mkv|mov)$/i.test(out) ? <MoviePlayer path={out} media="video" toSrc={convertFileSrc} data-movie-shot-video/> : null; })()}
           <p className="forge-note" data-movie-seg-actual>{t('wizards.movie.plan.actual', { seconds: (Math.round(actualSeconds(movie, g, !!g.continuous) * 100) / 100).toString() })}</p>
           {(g.dialogue ?? []).map((d, k) => <p key={k} className="forge-note" data-movie-seg-line>{t('wizards.movie.plan.line', { name: d.speaker, line: d.line })}</p>)}
       </div>

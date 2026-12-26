@@ -215,6 +215,8 @@
 .wb-prompt-overlay.movie-panel textarea[data-movie-seg-prompt] { height: calc(1.4em * 7 + 18px); }
 /* Open a medium and see its settings: the preview stays compact so the note, Use in and As fit without scrolling. */
 .movie-panel.is-media .movie-player :is(img, video) { max-height: 30vh; }
+/* The clip leads the scene panel; length and prompt stay visible below it. */
+.movie-panel.is-scene .movie-player :is(video, .native-video-surface) { max-height: 36vh; }
 .movie-panel-more { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 2; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--blue); background: var(--panel); color: var(--chalk); font-size: 12px; box-shadow: 0 4px 14px rgb(var(--shadow-rgb) / 0.5); cursor: pointer; }
 .movie-panel-body { padding-bottom: 40px; }
 /* A reference medium's Prompt Forge options: what to take from it and, for characters, People & order. */

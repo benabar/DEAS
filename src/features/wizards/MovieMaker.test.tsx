@@ -1662,6 +1662,8 @@ it('Stop after this step lets the active scene or Continuity chain finish and ke
   view.rerender(ui({ n: 1, run: { state: 'succeeded', job: { id: 'j2' }, picture: vid('/out/b.mp4') } }, 1));
   await waitFor(() => expect(stateOf('seg-2')).toBe('made'));
   expect(inScene('seg-2', '[data-movie-shot-video]')).toBeTruthy();
+  // The clip comes first in the panel, above the length and the prompt.
+  expect(inScene('seg-2', '[data-movie-shot-video]').compareDocumentPosition(inScene('seg-2', '[data-movie-seg-prompt]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect([joins.length, onPrepare.mock.calls.length, mixes]).toEqual([0, 1, 0]);
   expect(q('[data-movie-film-card]').textContent).toContain('not made');
   // Saving and reopening a movie with all scenes made and an unmade film still starts nothing.

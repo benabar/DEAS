@@ -7,6 +7,8 @@
 - **Added: details from ComfyUI LoRA Manager.** Fetch and Scan Files read its `<name>.metadata.json` next to a model, so trigger words and CivitAI details of models CivitAI has deleted are taken over. DEAS never changes these files.
 - **Fixed: models on an external drive disappeared from the lists when DEAS started before the drive was connected.** They stay listed as *Its drive is not connected*, and DEAS reads them again by itself once the drive is back.
 - **Changed: when trigger words or a family cannot be saved, DEAS says why**, for example that the folder is not writable and how to fix it.
+- **Changed: a scene's finished clip is at the top of its panel in Movie Maker**, so a click on the scene shows it without scrolling.
+- **Fixed: a safeguard against very slow LTX 2.5 decoding on Windows.** If a future ComfyUI changes its LTX 2.5 decoder, a clip that does not fit on the card is decoded in tiles right away; trying it in one piece first took 7 minutes instead of 25 seconds on a 16 GB card. Restart the backend once.
 
 ## 0.4.35
 
