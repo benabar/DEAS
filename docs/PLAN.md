@@ -1376,17 +1376,21 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 | Turbo model or LoRA | 8 steps at CFG 1 against 30 at CFG 3: about 215 s against 740 s a clip (16 GB Ada card) | yes, chosen by hand |
 | Fewer turbo steps | another tester: 6 to 4 steps, 147 s to 106 s | by hand |
 | Comfy Kitchen INT8 attention, fp16 accumulation | 180 to 240 s against 335 to 443 s a scene | yes, *Speed+* startup preset |
-| Sparse attention (`BlockSparseAttention`: `spark-attn`, `sol-attn` need no trained weights) | no isolated number; part of a tuned ComfyUI setup that ran as fast as Tela (147 s against 142 s at 6 steps, other models) | no, but in the installed Core |
-| Step cache (`MiniMaxH3Cache`, `EasyCache`, `ForecastCache`) | its author: 3 times at 20 steps; no evidence at 4 to 8 steps, where hardly a step can be skipped | EasyCache/LazyCache only |
+| Sparse attention (`BlockSparseAttention`, no trained weights needed) | measured 2026-12-26: 214 s to 138 s (Spark 20 %), 124 s (Sol 1.3), 116 s (Sol 1.8), clean in three scenes. Prompt and sound must stay exact (`sink_conditioning` as it is), else the character changes | no, but in the installed Core |
+| Step cache (`MiniMaxH3Cache`, `EasyCache`, `ForecastCache`) | measured at 8 steps: 214 s to 166 s, less than sparse attention; its author: 3 times at 20 steps | EasyCache/LazyCache only |
 | Quant | INT8, W6A8 and W4A8 equally fast on a 16 GB Ada card (216 s), NVFP4 338 s; W6A8 closest to INT8. A smaller one only helps when the larger does not fit | by hand |
-| INT8 video VAE, Sol VAE | not measured here | listed, *Auto* picks |
-| Coarse first steps (Spectral Tracing) | Tela's authors: 1.23 times in total | no, only in Tela |
+| INT8 video VAE | 14 s of a clip | yes |
+| Sol VAE | excluded by the owner: visible seams (it saves 9 s) | to be kept out of Overdrive |
+| SageAttention | fp8 210 s, fp16 302 s: no gain over Comfy Kitchen | KJNodes option |
+| Coarse first steps (spectral, arXiv 2605.18736 and 2612.12113) | own test node, measured: with Sol 1.3 124 s to 102 s, clean with 3 of 8 steps at 2/3 size. 4 steps, half size, or going on at the unchanged sigma draw contours and petals | no; the node is in `dasiwa-bench` |
 | Rendering smaller, then RelayVSR or latent upscale | not measured as a speed-up | parts exist |
 
 **Tela** (github.com/sfumato-ai/tela, 0.6.1, beta): separate C++/CUDA engine for H3 and Ideogram 4.6, NVIDIA only, BUSL-1.1 (free below 1 million USD; bundling needs a licence check). Reads `int8_convrot`; W6A8 is not mentioned, its W4A8 is its own format. It would need its own paths for Continuity, previews, post-processing and metadata. Not part of the first version.
 
-- [ ] **34a Measure (GPU, owner's go-ahead):** H3 v6 GXS3 turbo INT8, two scenes (movement; singing with the anchored song), same seeds, one lever added at a time: today's setup, Spark, Sol, Sol VAE INT8, 6 and 4 steps, H3 Cache; then W6A8 and W4A8 with the winner. Record sampling, decoding and total time, peak VRAM, sound offset, LPIPS, and the owner's eye. A lever that does not help is left out.
-- [ ] **34b Data:** a `overdrive` block per family (and per variant), only with measured values and their evidence; a family without one says so instead of guessing.
+**Measured on Windows** (16 GB Ada card, v6 GXS3 turbo INT8, 1344x768, 158 frames, 8 steps; three scenes, one seed; `dasiwa-bench`, h3-v6, 2026-12-26-overdrive-win): today 214 s; *Fast* = Sol 1.3, 124 s; *Overdrive* = Sol 1.3 with 3 spectral steps, 102 s; the most, Sol 1.8 at 6 steps with 2 spectral steps, 75 s with coarser texture in fast motion. 4 steps leave a mesh pattern. INT8, W6A8 and W4A8 are equally fast there too.
+
+- [ ] **34a Measure, the rest:** the owner's eye on the comparison videos; singing with the anchored song (sound offset); references and RefMods; longer scenes (14 s); the 32 GB Blackwell card, also with NVFP4; more than one seed.
+- [ ] **34b Data:** an `overdrive` block per family (and per variant), only with measured values and their evidence; a family without one says so instead of guessing.
 - [ ] **34c Choice of the quant:** the largest of INT8, W6A8, W4A8 of the *same* model that fits the free VRAM; NVFP4 only on cards with hardware for it. Never another model without saying so.
 - [ ] **34d Switch:** *Off*, *Fast* (keeps the look), *Overdrive* (may change it), in Generate, Beginner and Movie Maker. Hand-set values win. The Run Plan lists every lever in use and what was left out and why; metadata and *Use these settings* carry it.
 - [ ] **34e Other families** after H3: LTX, Wan, then pictures, where long schedules (20 to 50 steps) gain most from turbo LoRAs and a cache.
