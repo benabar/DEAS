@@ -1,3 +1,4 @@
+import { withoutOverdrive } from './overdrive.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { isMultiPassBlock, type MultiPassBlock } from './multiPass.ts';
 import { isLyingSigma } from './lyingSigma.ts';
@@ -137,7 +138,8 @@ function a1111(text:string):GenerationSettings|null {
  return {positive:prompt,negative:negative.length?negative.join('Negative prompt:').trim():undefined,checkpoint:str(fields.Model),seed:num(fields.Seed),steps:num(fields.Steps),cfg:num(fields['CFG scale']),sampler:mapped?.sampler,scheduler:schedule??mapped?.scheduler,width,height,loras:loras.length?loras:undefined,skipped:skipped.length?skipped:undefined};
 }
 /** Read literal inputs along known compiler wiring; never evaluate a graph or infer a full DEAS intent. */
-function comfy(graph:Record<string,unknown>):GenerationSettings|null {
+function comfy(saved:Record<string,unknown>):GenerationSettings|null {
+ const graph=withoutOverdrive(saved);
  const nodes=Object.values(graph).filter(object);
  const node=(v:unknown)=>Array.isArray(v)&&v.length===2&&typeof v[0]==='string'&&Number.isInteger(v[1])&&v[1]>=0&&Object.hasOwn(graph,v[0])?graph[v[0]]:undefined;
  const inputs=(n:unknown):Record<string,unknown>=>object(n)&&object(n.inputs)?n.inputs:{};

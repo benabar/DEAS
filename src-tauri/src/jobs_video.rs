@@ -2214,6 +2214,7 @@ pub(crate) fn compile(i: &Value) -> Result<Value, String> {
         "wan" => wan(i)?,
         _ => h3(i),
     };
+    crate::overdrive::coarse_start(&mut graph, i);
     if stream_post(i) {
         stream_post_saver(&mut graph, i)?;
     }
@@ -2291,6 +2292,7 @@ pub(crate) fn model_chain(
         }
         model = json!([id, 0]);
     }
+    model = crate::overdrive::sparse_attention(g, &format!("{prefix}OD"), model, i);
     if let Some(rack) = dial_rack(i) {
         let id = format!("{prefix}DR");
         g[&id] = json!({"class_type":"MAIDialRack","inputs":{"model":model,"rack":rack}});

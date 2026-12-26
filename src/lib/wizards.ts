@@ -90,6 +90,8 @@ export interface WizardHandoff {
   cfg?: number;
   /** Movie Maker with the movie's own settings: Steps, CFG, sampler and scheduler for this draft (the model's starting values or the movie's). */
   sampling?: { steps: number; cfg: number; sampler: string; scheduler: string };
+  /** Movie Maker: the movie's Speed (unset = normal). */
+  speed?: 'fast' | 'overdrive';
   /** Video step (`source: 'video'`): `picture` is the edited first frame; `sourceVideo` the clip (`v2v` only) with its guide strength; `seconds` the length. */
   sourceVideo?: WizardPicture; sourceStrength?: number; seconds?: number;
   /** Movie Maker scene of a family with a free frame rate (LTX): the film's rate, so the scene has the length the plan says. */

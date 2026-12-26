@@ -3241,8 +3241,9 @@ pub(crate) fn valid_options(o: &Value) -> bool {
     };
     let choice = |k: &str| o.get(k).is_none_or(|v| v.as_str().is_some_and(safe_option));
     map.keys().all(|k| {
-        ["attention", "sage", "cache", "compile", "vaeTile"].contains(&k.as_str())
-    }) && choice("attention")
+        ["attention", "sage", "cache", "compile", "vaeTile", "speed"].contains(&k.as_str())
+    }) && crate::overdrive::valid(o)
+        && choice("attention")
         && choice("sage")
         && choice("compile")
         // Two attention patches would silently override each other.

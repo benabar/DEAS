@@ -139,6 +139,8 @@ export interface RunOptions {
   readonly compile?: string;
   /** Tile edge for VAEDecodeTiled/VAEEncodeTiled, 256–4096 in steps of 64. */
   readonly vaeTile?: number;
+  /** Videos of a family with measured settings: sparse attention, and small first steps (`overdrive.ts`). */
+  readonly speed?: 'fast' | 'overdrive';
 }
 
 /** Supply fresh, verified backend identities. This pure compiler performs no discovery. */

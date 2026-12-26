@@ -50,6 +50,10 @@ test('canvas: the movie\'s resolution choice on its aspect, exactly as Generate 
   assert.deepEqual(renderCanvas(setRender(m, { resolution: 'exact 1080p' }), 'minimax-h3'), { aspect: '16:9', resolution: 'exact 1080p' });
   assert.deepEqual(movieExact('16:9', 'exact 1080p'), { width: 1920, height: 1080 });
   assert.equal(movieExact('16:9', '1080p'), undefined);
+  // The movie's Speed goes to its MiniMax H3 scenes only.
+  const fast = setRender(m, { speed: 'overdrive' });
+  assert.equal(renderSampling(fast, undefined, 'minimax-h3', '', '').speed, 'overdrive');
+  assert.equal(renderSampling(fast, undefined, 'ltx-2', '', '').speed, undefined);
   assert.deepEqual(renderCanvas(setBrief(setRender(m, { resolution: '720p' }), { aspect: 'auto' }), 'minimax-h3'), { aspect: 'auto', resolution: '720p' });
   // Since 0.3.58 resolution, Steps and CFG are always the movie's own: an older movie saved with Generate's settings uses them too.
   assert.deepEqual(renderCanvas(setRender(m, { source: 'generate', resolution: '720p' }), 'minimax-h3'), { size: { width: 1248, height: 736 } });

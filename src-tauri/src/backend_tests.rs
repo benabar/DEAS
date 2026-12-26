@@ -460,6 +460,7 @@ fn image_prompting_installed_before_owned_child_start() {
             "deas_image_prompting.py",
             "deas_lying_sigma.py",
             "deas_output_naming.py",
+            "deas_overdrive.py",
             "deas_ram_reserve.py",
             "deas_refmod_decode.py",
             "deas_sam3_video_window.py"

@@ -115,7 +115,7 @@ function restorableAce(intent:AceStepMusicIntent):boolean {
 }
 
 /** Options controls of a run's model patches; `none` of a patch is its own off value. */
-export const patchesOf=(o:RunOptions|undefined)=>({attention:o?.attention?`a:${o.attention}`:o?.sage?`s:${o.sage}`:'',cache:o?.cache?.node??'' as const,threshold:o?.cache?.threshold??defaultOptions.threshold,compile:o?.compile??'',vae:o?.vaeTile?'tiled' as const:'full' as const,tile:o?.vaeTile??defaultOptions.tile});
+export const patchesOf=(o:RunOptions|undefined)=>({speed:o?.speed??'' as const,attention:o?.attention?`a:${o.attention}`:o?.sage?`s:${o.sage}`:'',cache:o?.cache?.node??'' as const,threshold:o?.cache?.threshold??defaultOptions.threshold,compile:o?.compile??'',vae:o?.vaeTile?'tiled' as const:'full' as const,tile:o?.vaeTile??defaultOptions.tile});
 /** YuE2 records name no components (all-in-one checkpoint) or exactly the encoder and VAE of its separate files. */
 const restorableYueFiles=(d:unknown):boolean=>d===undefined||!!d&&typeof d==='object'&&Object.keys(d).length===2&&['textEncoder','vae'].every(k=>{const v=(d as Record<string,unknown>)[k];return typeof v==='string'&&!!v.trim();});
 /** Pure authoring projection; deliberately performs no discovery, uploads or execution. */

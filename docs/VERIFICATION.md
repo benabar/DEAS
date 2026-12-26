@@ -1,5 +1,22 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Speed: Fast and Overdrive for MiniMax H3 (UX-34, 0.4.35, 2026-12-26)
+
+Real runs on Windows (16 GB Ada card, 31 GB RAM, ComfyUI 0.49, v6 GXS3 turbo INT8, 8 steps, Comfy Kitchen attention). Finding the settings: three scenes, one seed, in `dasiwa-bench`, h3-v6, 2026-12-26-overdrive-win. The table is from graphs of DEAS's own compiler, sent to a throwaway backend (2026-12-26-overdrive-deas):
+
+| Run | Normal | Fast | Overdrive |
+|---|---|---|---|
+| First frame, 1344x768, 158 frames | 214 s | 124 s (bench) | 107 s |
+| Picture and voice reference, voice anchored, 1152x672, 158 frames | 146 s | 95 s | 80 s |
+| 832x480, 124 frames | - | 33 s | 30 to 35 s, so DEAS uses Fast there |
+| the same with latent upscale 1.5 | 114 s | 93 s | 90 s |
+
+- **Sound:** the voice lies 0.4 to 3 ms beside its file at all three speeds; the spoken words are recognised in every clip.
+- **Dials** with Fast: the aura dial shows clearly. Behind the rack the sparse attention would have removed it.
+- **The node** equals the expansion of arXiv 2605.18736 to 1e-5 (`test_overdrive.py`, 5 tests).
+- **Gates:** typecheck, core, Clippy (Linux), Rust 2,881 passed, full UI run (3,359 passed in five of eight runs; the others had one or two changing failures. The version before it failed in two of five, side by side).
+- **Not checked:** RefMods, a sung scene, a film, the 32 GB card, AMD, native clicks. The pictures were judged by the assistant from still frames, not yet by the owner.
+
 ## Exact output sizes (P-10, 0.4.35, 2026-12-26)
 
 - **Real savers, throwaway ComfyUI on the CPU** (owned Core, node pack, the three DEAS adapters; no GPU): 1920×1088 pictures through `DEAS_ExactSize` gave 1920×1080 from `SaveImage` and from `DaSiWa_EnhancedVideoCombine` in H.264 8 bit and H.265 10 bit, with first and last frame pictures. 320×192 saved as 320×180: the Original; 640×360 from `DEAS_VideoPostStreamSave` with a real 2× upscale model; 320×180 from `DEAS_WanStreamVideoSave` with the real Wan 2.1 VAE. Sizes and frame counts by FFprobe.

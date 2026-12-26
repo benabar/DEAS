@@ -3,6 +3,7 @@
  * results — plus the pure rules on it: validation, downstream staleness with a bounded rerun plan, revisions that keep old results,
  * and exact segment-duration arithmetic. No UI, no persistence and no generation live here; a stage later becomes an ordinary intent.
  */
+import { isSpeed } from './overdrive.ts';
 import { isDialRows, DIAL_ROWS, type DialRow } from './dials.ts';
 
 export const MOVIE_MANIFEST_VERSION = 1;
@@ -102,7 +103,7 @@ export const MIX_LIMITS = { levelDb: [-40, 6], duckDb: [0, 30], fadeSeconds: [0,
 export interface MovieLora { name: string; strength: number }
 export interface ShotSampling { steps?: number; cfg?: number }
 /** Generation settings for the whole movie: `movie` = the movie's own (resolution choice, Steps/CFG of the default model, unset = that model's starting values); `generate` = Generate's own settings for the model. `model` is the default video model's file name. */
-export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Dials every MiniMax H3 scene without its own list is made with. */ dials?: DialRow[] }
+export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the MiniMax H3 scenes (`overdrive.ts`). */ speed?: 'fast' | 'overdrive'; /** Dials every MiniMax H3 scene without its own list is made with. */ dials?: DialRow[] }
 /** Generate's own bounds for Steps and CFG (Workbench `stepsField`/`cfgField`). */
 export const SAMPLING_LIMITS = { steps: [1, 150], cfg: [0, 30] } as const;
 export const MUSIC_TEXT_LIMITS = { lyrics: 4000, timed: 20000, language: 16, preset: 60, bpm: [10, 300], seconds: [1, 600] } as const;
@@ -281,12 +282,13 @@ export function samplingProblem(x: unknown): string | undefined {
 export function renderProblem(x: unknown): string | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return 'not an object';
   const v = x as MovieRender;
-  if (Object.keys(v).some(k => !['source', 'model', 'family', 'resolution', 'steps', 'cfg', 'dials'].includes(k))) return 'unknown field';
+  if (Object.keys(v).some(k => !['source', 'model', 'family', 'resolution', 'steps', 'cfg', 'dials', 'speed'].includes(k))) return 'unknown field';
   if (v.source !== 'movie' && v.source !== 'generate') return 'bad source';
   if (v.model !== undefined && (typeof v.model !== 'string' || v.model.length < 1 || v.model.length > 300 || v.model.includes('\0'))) return 'bad model';
   if (v.family !== undefined && (!isSceneFamily(v.family) || v.model === undefined)) return 'bad model family';
   if (v.resolution !== undefined && (typeof v.resolution !== 'string' || v.resolution.length < 1 || v.resolution.length > 20)) return 'bad resolution';
   if (v.dials !== undefined && !isDialRows(v.dials)) return 'bad dials';
+  if (v.speed !== undefined && !isSpeed(v.speed)) return 'bad speed';
   return samplingOk(v) ? undefined : 'bad sampling';
 }
 /** Parses stored text; throws a readable error instead of half-loading a damaged or newer manifest. */

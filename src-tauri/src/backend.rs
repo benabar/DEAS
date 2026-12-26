@@ -979,6 +979,12 @@ impl Lifecycle {
             log(&format!("WARN backend.ram-reserve install: {error}"));
         }
         install_lying_sigma(root);
+        // Optional: without it Overdrive keeps to the sparse attention.
+        if let Err(error) =
+            install_adapter(root, "deas_overdrive.py", include_bytes!("overdrive.py"))
+        {
+            log(&format!("WARN backend.overdrive install: {error}"));
+        }
         // Optional: RefMod contents and preview decode; without it only that dialog is unavailable.
         if let Err(error) = install_adapter(
             root,

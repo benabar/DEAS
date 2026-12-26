@@ -52,6 +52,7 @@ export function videoStages(graph:Record<string,unknown>,samplerKey:string,model
   const p=inputs(n);
   if(n.class_type==='MiniMaxH3SigmaShift'){stages.shiftVideo=num(p.shift_video);stages.shiftAudio=num(p.shift_audio);}
   if(n.class_type==='ModelSamplingSD3')stages.shiftHigh=num(p.shift);
+  if(n.class_type==='BlockSparseAttention'&&p.selection==='sol-attn')options.speed=p.deas_speed==='overdrive'?'overdrive':'fast';
   if(n.class_type==='ModelAttentionBackend')options.attention=str(p.attention);
   if(n.class_type==='PathchSageAttentionKJ')options.sage=str(p.sage_attention);
   if(n.class_type==='TorchCompileModel')options.compile=str(p.backend);

@@ -1,3 +1,4 @@
+import { speedPlan, speedText } from '../../lib/overdrive';
 import { savedSize } from '../../lib/resolution';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -26,9 +27,13 @@ export function RunPlan({intent,pipeline,notices,outputRoot,inputNotes=[]}:{inte
  const exact=intent&&'exactSize' in intent?intent.exactSize:undefined;
  const data=(v:unknown)=><details><summary>{t('studio.plan.details')}</summary><pre>{JSON.stringify(v,null,2)}</pre></details>;
  const yesNo=(v:boolean)=>t(v?'studio.plan.yes':'studio.plan.no');
+ const run=intent&&!isMusicIntent(intent)&&isVideoIntent(intent)?intent:undefined,speedNow=run?.options?.speed;
+ const h3=run&&'h3' in run?run.h3:undefined;
+ const speed=run&&speedPlan({family:run.family,speed:speedNow,steps:run.steps,sampler:run.sampler,scheduler:run.scheduler,shiftVideo:h3?.shiftVideo??0,width:run.width,height:run.height,frames:run.frames,compile:!!run.options?.compile,cache:!!run.options?.cache,multiPass:!!run.multiPass,continuity:!!h3?.continuity&&(h3.continuity.capture===true||!!h3.continuity.sourceId),transition:!!h3&&'transition' in h3&&!!h3.transition});
  const optionRows=(o:NonNullable<JobIntent['options']>)=><>
   {o.attention&&row('studio.run.opt.attention',o.attention)}{o.sage&&row('studio.run.opt.attention',o.sage)}
   {o.cache&&<>{row('studio.run.opt.cache',o.cache.node)}{row('studio.run.opt.cache.threshold',o.cache.threshold)}</>}
+  {speedNow&&<>{row('studio.run.opt.speed',t(`studio.speed.${speedNow}`))}<dd data-plan-speed>{speedText(speed!,t)}</dd></>}
   {o.compile&&row('studio.run.opt.compile',o.compile)}{o.vaeTile&&row('studio.run.opt.vae.tile',o.vaeTile)}
  </>;
 

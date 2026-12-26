@@ -8,6 +8,7 @@
  * Pure: no React, no IPC.
  */
 import families from '../families/builtin.json' with { type: 'json' };
+import { speedFamilies, type Speed } from './overdrive.ts';
 import { canvasSize, exactTarget, namedResolutions, validCanvas, type Size } from './resolution.ts';
 import type { MovieItem, MovieManifest, MovieRender } from './movieManifest.ts';
 
@@ -69,7 +70,7 @@ export function renderCanvas(m: MovieManifest, familyId: string): { size: Size }
   return size ? { size } : {};
 }
 /** The sampling a shot hands over: the movie's Steps/CFG (or the shot's own) with the model's sampler and scheduler. */
-export function renderSampling(m: MovieManifest, shot: MovieItem | undefined, familyId: string, modelName: string, defaultModelName: string): { sampling: Sampling } | Record<string, never> {
-  const s = shotSampling(m, shot, familyId, modelName, defaultModelName);
-  return s ? { sampling: s } : {};
+export function renderSampling(m: MovieManifest, shot: MovieItem | undefined, familyId: string, modelName: string, defaultModelName: string): { sampling?: Sampling; speed?: Speed } {
+  const s = shotSampling(m, shot, familyId, modelName, defaultModelName), speed = m.render?.speed;
+  return { ...(s ? { sampling: s } : {}), ...(speed && speedFamilies.includes(familyId) ? { speed } : {}) };
 }

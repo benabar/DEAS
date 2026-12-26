@@ -243,7 +243,10 @@ fn stage(id: &str, class: &str) -> &'static str {
     match class {
         "LoraLoader" | "LoraLoaderModelOnly" => "lora-patch",
         "MAIDialRack" | "MAIDialHoldMap" => "dial-patch",
-        "ModelAttentionBackend" | "PathchSageAttentionKJ" => "attention-setup",
+        "ModelAttentionBackend" | "PathchSageAttentionKJ" | "BlockSparseAttention" => {
+            "attention-setup"
+        }
+        "DEAS_OverdriveGrow" => "sampling",
         "EasyCache" | "LazyCache" | "QwenImage21Cache" => "cache-setup",
         "TorchCompileModel" => "compile-setup",
         "MiniMaxChunkFeedForward" | "LTXVChunkFeedForward" | "WanChunkFeedForward" => {

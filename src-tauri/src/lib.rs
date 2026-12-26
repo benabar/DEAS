@@ -66,6 +66,7 @@ pub mod jobs_sam3;
 pub mod jobs_sam3_video;
 pub mod jobs_video;
 pub mod jobs_video_post;
+mod overdrive;
 pub use jobs::{
     native_auto_refine, native_dial_catalog, native_dial_make_models, native_dial_make_status,
     native_dial_make_submit, native_dial_preset_load, native_dial_preset_save, native_dial_presets,
