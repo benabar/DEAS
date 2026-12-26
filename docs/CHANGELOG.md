@@ -4,6 +4,8 @@
 
 - **Fixed: LoRAs and models moved to another drive lost their details, and their trigger words could not be edited.** DEAS tied what it saved for a file to the drive and the file's place on it. Now size and modified time are enough. If the time changed too, the saved details are shown as *Not verified*, and Fetch or an edit reads the file once to check that its content is the same.
 - **Fixed: Fetch erased the saved CivitAI details of a model that CivitAI has deleted.** They stay, marked *No longer found on CivitAI*.
+- **Added: details from ComfyUI LoRA Manager.** Fetch and Scan Files read its `<name>.metadata.json` next to a model, so trigger words and CivitAI details of models CivitAI has deleted are taken over. DEAS never changes these files.
+- **Fixed: models on an external drive disappeared from the lists when DEAS started before the drive was connected.** They stay listed as *Its drive is not connected*, and DEAS reads them again by itself once the drive is back.
 - **Changed: when trigger words or a family cannot be saved, DEAS says why**, for example that the folder is not writable and how to fix it.
 
 ## 0.4.35

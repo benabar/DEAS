@@ -13,6 +13,7 @@
   "modelCheck.status.unknown": "Uyumluluk bilinmiyor",
   "modelCheck.status.missing": "Kullanılamıyor",
   "modelCheck.reason.metadata": "Model meta verisi geçersiz veya eski; bildirimi onarın/sıfırlayın",
+  "modelCheck.reason.offline": "Bulunduğu sürücü bağlı değil",
   "modelCheck.reason.integrity": "Dosya bütünlüğü denetimi başarısız; dosyayı değiştirin",
   "modelCheck.reason.pickleFormat": "Picklenmiş biçim (.pt/.pth/.bin): ComfyUI yüklerken bu dosyadan kod çalıştırabilir",
   "modelCheck.reason.conflict": "Başlık ve kimlik kanıtı çelişiyor",

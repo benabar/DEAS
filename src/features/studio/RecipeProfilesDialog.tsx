@@ -24,7 +24,7 @@ export function RecipeProfilesDialog({models,profiles,onProfiles,stamps,endpoint
  const [busy,setBusy]=useState(false),[message,setMessage]=useState<{error:boolean;text:string}|null>(null);
  useEffect(()=>{const opener=document.activeElement as HTMLElement|null;const el=dialog.current!;el.showModal();live.current=true;return()=>{live.current=false;if(el.open)el.close();if(opener?.isConnected)opener.focus();};},[]);
  const backdrop=useDialogBackdropClose(onClose);
- const candidates=models.filter(m=>['checkpoints','diffusion_models','unet'].includes(m.category)&&m.path&&!m.metadataError&&!m.integrity);
+ const candidates=models.filter(m=>['checkpoints','diffusion_models','unet'].includes(m.category)&&m.path&&!m.offline&&!m.metadataError&&!m.integrity);
  const chosen=candidates.find(m=>key(m)===draft.model);
  const families=chosen?bindableFamilies(chosen):[];
  const recipe=chosen&&families.some(f=>f.id===draft.family)?profileRecipe(draft.family,chosen):undefined;

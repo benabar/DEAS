@@ -13,6 +13,7 @@
   "modelCheck.status.unknown": "Совместимость неизвестна",
   "modelCheck.status.missing": "Недоступно",
   "modelCheck.reason.metadata": "Метаданные модели недействительны или устарели; восстановите/сбросьте декларацию",
+  "modelCheck.reason.offline": "Диск с этим файлом не подключён",
   "modelCheck.reason.integrity": "Проверка целостности файла не пройдена; замените файл",
   "modelCheck.reason.pickleFormat": "Формат pickle (.pt/.pth/.bin): ComfyUI может выполнить код из этого файла при его загрузке",
   "modelCheck.reason.conflict": "Заголовок и данные об идентичности противоречат друг другу",

@@ -74,6 +74,9 @@ struct SnapshotDetails {
     misplaced_all_in_one: bool,
     #[serde(default)]
     info_unverified: bool,
+    /// Listed from the last scan: the drive its folder is on is not connected.
+    #[serde(default)]
+    offline: bool,
 }
 
 impl SnapshotModel {
@@ -295,6 +298,11 @@ fn stamp(path: &Path) -> Result<Stamp, String> {
 }
 
 fn read_any(path: &Path) -> Option<Index> {
+    read_saved(path).filter(|index| index.detector == detector())
+}
+
+/// Also an index of another DEAS version. Good for the names of files that cannot be read now.
+fn read_saved(path: &Path) -> Option<Index> {
     // A corrupt/obsolete snapshot is a cache miss, never model authority.
     #[cfg(windows)]
     let file = crate::win::open_no_follow(path).ok()?;
@@ -314,7 +322,6 @@ fn read_any(path: &Path) -> Option<Index> {
     let index: Index = serde_json::from_reader(file.take(MAX_BYTES + 1)).ok()?;
     let roots = &index.roots;
     (index.schema == SCHEMA
-        && index.detector == detector()
         && !roots.is_empty()
         && roots.len() <= 32
         && roots.iter().all(|root| absolute_path_valid(root))
@@ -346,6 +353,43 @@ fn read_any(path: &Path) -> Option<Index> {
 
 fn read(path: &Path, roots: &[PathBuf]) -> Option<Index> {
     read_any(path).filter(|index| index.roots == roots)
+}
+
+/// The folder of a listed file that is no longer found sits on a drive that is not connected: a
+/// folder link leads nowhere, or a mount point is empty and back on its parent's drive. A folder
+/// that was deleted or emptied is neither.
+fn on_missing_drive(root: &Path, record: &Record) -> bool {
+    let path = Path::new(&record.model.path);
+    path.ancestors()
+        .skip(1)
+        .take_while(|folder| *folder != root && folder.starts_with(root))
+        .any(|folder| match std::fs::metadata(folder) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::symlink_metadata(folder).is_ok_and(|m| m.file_type().is_symlink())
+            }
+            Err(_) => false,
+            Ok(_meta) => {
+                #[cfg(target_os = "linux")]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let Ok((resolved, _)) = resolve_directory(folder) else {
+                        return false;
+                    };
+                    record
+                        .stamp
+                        .as_ref()
+                        .is_some_and(|s| s.model.device != _meta.dev())
+                        && resolved
+                            .parent()
+                            .and_then(|parent| std::fs::metadata(parent).ok())
+                            .is_some_and(|parent| parent.dev() == _meta.dev())
+                        && std::fs::read_dir(&resolved)
+                            .is_ok_and(|mut entries| entries.next().is_none())
+                }
+                #[cfg(not(target_os = "linux"))]
+                false
+            }
+        })
 }
 
 pub fn directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -616,6 +660,8 @@ pub fn load_scoped(
     if scope.is_some() && previous.is_none() {
         return Err("Refresh all models once before refreshing one folder".into());
     }
+    // Files on a drive that is not connected stay listed, also right after an update of DEAS.
+    let known = read_saved(&path).filter(|index| index.roots == roots);
     let old_records = previous.map(|index| index.records).unwrap_or_default();
     let old: HashMap<_, _> = old_records
         .iter()
@@ -623,8 +669,19 @@ pub fn load_scoped(
         .collect();
     let mut jobs = vec![];
     let mut remaining = MAX_WALK;
-    for root in &roots {
+    let mut offline = vec![];
+    for (i, root) in roots.iter().enumerate() {
         if resolve_directory(root).is_err() {
+            // An additional folder on its own drive must not keep the others from refreshing.
+            if i > 0
+                && known.as_ref().is_some_and(|index| {
+                    let under = |r: &Record| Path::new(&r.model.path).starts_with(root);
+                    index.records.iter().any(under)
+                })
+            {
+                offline.push(root);
+                continue;
+            }
             return Err("Models folder could not be read; saved index retained".into());
         }
         for (category, base) in crate::settings::model_locations(root) {
@@ -676,7 +733,10 @@ pub fn load_scoped(
                             if let Some(saved) = old
                                 .get(&(category.to_string(), path.to_string_lossy().into_owned()))
                             {
-                                if stamp.is_some() && stamp == saved.stamp {
+                                if stamp.is_some()
+                                    && stamp == saved.stamp
+                                    && !saved.model.details.offline
+                                {
                                     let mut saved = (*saved).clone();
                                     saved.model.local_preview = local_preview(
                                         path,
@@ -740,6 +800,36 @@ pub fn load_scoped(
                 .cloned(),
         );
     }
+    let found: std::collections::HashSet<_> = records
+        .iter()
+        .map(|r| (r.model.category.clone(), r.model.path.clone()))
+        .collect();
+    let missing: Vec<_> = known
+        .into_iter()
+        .flat_map(|index| index.records)
+        .filter(|r| !found.contains(&(r.model.category.clone(), r.model.path.clone())))
+        .filter(|r| {
+            let path = Path::new(&r.model.path);
+            offline.iter().any(|root| path.starts_with(root))
+                || roots
+                    .iter()
+                    .any(|root| path.starts_with(root) && on_missing_drive(root, r))
+        })
+        .map(|mut r| {
+            r.model.details.offline = true;
+            r
+        })
+        .collect();
+    if !missing.is_empty() {
+        crate::logs::push(
+            crate::logs::Source::Deas,
+            &format!(
+                "WARN: Library index operation=refresh offline={} model files stay listed; their drive is not connected",
+                missing.len()
+            ),
+        );
+    }
+    records.extend(missing);
     let mut seen = std::collections::HashSet::new();
     let records = records
         .into_iter()
@@ -811,6 +901,7 @@ mod tests {
                     integrity: None,
                     misplaced_all_in_one: false,
                     info_unverified: false,
+                    offline: false,
                 },
             }
         };
@@ -1091,6 +1182,99 @@ mod tests {
         assert_eq!(load(&cache, vec![root.clone()], false).unwrap().len(), 2);
         assert_eq!(load(&cache, vec![root], true).unwrap().len(), 1);
         assert_eq!(std::fs::read(folder.join("b.pt")).unwrap(), b"new");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn models_on_a_drive_that_is_not_connected_stay_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, extra) = (dir.path().join("models"), dir.path().join("extra"));
+        let (drive, away) = (dir.path().join("ssd"), dir.path().join("unplugged"));
+        for folder in [&drive, &extra.join("loras"), &root.join("loras/gone")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::os::unix::fs::symlink(&drive, root.join("loras/ssd")).unwrap();
+        for file in [
+            drive.join("a.pt"),
+            extra.join("loras/b.pt"),
+            root.join("loras/c.pt"),
+            root.join("loras/gone/d.pt"),
+        ] {
+            std::fs::write(file, b"fixture").unwrap();
+        }
+        let cache = dir.path().join("index");
+        let roots = vec![root.clone(), extra.clone()];
+        let offline = |models: Vec<SnapshotModel>| {
+            let mut names: Vec<_> = models
+                .into_iter()
+                .map(|m| (m.name, m.details.offline))
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(load(&cache, roots.clone(), true).unwrap().len(), 4);
+
+        std::fs::rename(&drive, &away).unwrap();
+        std::fs::rename(&extra, dir.path().join("extra-away")).unwrap();
+        // A folder deleted by hand is not a missing drive.
+        std::fs::remove_dir_all(root.join("loras/gone")).unwrap();
+        let expected = vec![
+            ("b.pt".to_owned(), true),
+            ("c.pt".to_owned(), false),
+            ("ssd/a.pt".to_owned(), true),
+        ];
+        for _ in 0..2 {
+            assert_eq!(
+                offline(load(&cache, roots.clone(), true).unwrap()),
+                expected
+            );
+        }
+        // The first start after an update of DEAS reads every file anew and must keep them too.
+        let file = index_path(&cache, &roots).unwrap();
+        let mut saved = read_any(&file).unwrap();
+        saved.detector = "older".into();
+        publish(&file, &saved).unwrap();
+        assert_eq!(
+            offline(load(&cache, roots.clone(), false).unwrap()),
+            expected
+        );
+
+        std::fs::rename(&away, &drive).unwrap();
+        std::fs::rename(dir.path().join("extra-away"), &extra).unwrap();
+        let back = offline(load(&cache, roots.clone(), true).unwrap());
+        assert!(back.len() == 3 && back.iter().all(|(_, offline)| !offline));
+        // Emptied by hand while connected: gone.
+        std::fs::remove_file(drive.join("a.pt")).unwrap();
+        assert_eq!(load(&cache, roots, true).unwrap().len(), 2);
+    }
+
+    /// Mounts a tmpfs: `unshare -Urm <test binary> --ignored an_empty_mount_point`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a private mount namespace"]
+    fn an_empty_mount_point_keeps_its_models_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("models");
+        let mount = root.join("loras/ssd");
+        std::fs::create_dir_all(&mount).unwrap();
+        let run = |program: &str, args: &[&str]| {
+            let status = std::process::Command::new(program)
+                .args(args)
+                .arg(&mount)
+                .status();
+            assert!(status.unwrap().success(), "{program}");
+        };
+        run("mount", &["-t", "tmpfs", "tmpfs"]);
+        std::fs::write(mount.join("a.pt"), b"fixture").unwrap();
+        let cache = dir.path().join("index");
+        assert_eq!(load(&cache, vec![root.clone()], true).unwrap().len(), 1);
+        run("umount", &[]);
+        let models = load(&cache, vec![root.clone()], true).unwrap();
+        assert!(models.len() == 1 && models[0].details.offline);
+        // Mounted again but emptied: the file really is gone.
+        run("mount", &["-t", "tmpfs", "tmpfs"]);
+        assert!(load(&cache, vec![root], true).unwrap().is_empty());
+        run("umount", &[]);
     }
 
     #[test]

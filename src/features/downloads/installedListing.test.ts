@@ -1,8 +1,8 @@
 import { beforeEach,expect,it,vi } from 'vitest';
-import { scanModels,type LocalModel } from '../../lib/models';
-import { claimDownloadRefresh,clearInstalledListing,downloadRefreshScope,loadInstalledListing,refreshAfterDownloads,refreshModelIndex,refreshModelIndexAtStart,reloadAfterFetch } from './installedListing';
+import { modelsReachable,scanModels,type LocalModel } from '../../lib/models';
+import { claimDownloadRefresh,clearInstalledListing,downloadRefreshScope,loadInstalledListing,refreshAfterDownloads,refreshModelIndex,refreshModelIndexAtStart,reloadAfterFetch,watchOfflineModels } from './installedListing';
 import { MODEL_LIBRARY_UPDATED,applyLibraryUpdate,publishModelLibrary } from '../../lib/modelLibrary';
-vi.mock('../../lib/models',()=>({scanModels:vi.fn()}));
+vi.mock('../../lib/models',()=>({scanModels:vi.fn(),modelsReachable:vi.fn()}));
 const model:LocalModel={category:'loras',name:'style.pt',path:'/m/loras/style.pt',size:1,info:null};
 beforeEach(()=>{clearInstalledListing();vi.mocked(scanModels).mockReset().mockResolvedValue([model]);});
 it.each([false,true])('replays family updates received during a deferred scan (refresh=%s)',async refresh=>{
@@ -32,6 +32,25 @@ it('replays a metadata-editor family update received during a deferred refresh',
  finish([model]);
  expect((await pending)[0].family).toBe('anima');
  expect((await loadInstalledListing('/m'))[0].family).toBe('anima');
+});
+it('lists models again once their drive is back, and asks only while some are missing',async()=>{
+ vi.useFakeTimers();
+ const stop=watchOfflineModels('/m',[],100);
+ try{
+  await loadInstalledListing('/m');await vi.advanceTimersByTimeAsync(300);
+  expect(modelsReachable).not.toHaveBeenCalled();
+  vi.mocked(scanModels).mockResolvedValue([{...model,offline:true},{...model,path:'/m/loras/other.pt',offline:true}]);
+  await refreshModelIndex('/m');
+  vi.mocked(modelsReachable).mockResolvedValue(false);
+  const scans=vi.mocked(scanModels).mock.calls.length;
+  await vi.advanceTimersByTimeAsync(200);
+  expect(modelsReachable).toHaveBeenCalledTimes(2);expect(modelsReachable).toHaveBeenLastCalledWith(['/m/loras/other.pt']);
+  expect(scanModels).toHaveBeenCalledTimes(scans);
+  vi.mocked(modelsReachable).mockResolvedValue(true);vi.mocked(scanModels).mockResolvedValue([model]);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(modelsReachable).toHaveBeenCalledTimes(3);
+  expect(await loadInstalledListing('/m')).toEqual([model]);
+ }finally{stop();vi.useRealTimers();}
 });
 it('does not broadcast a refresh invalidated by a newer listing',async()=>{
  await loadInstalledListing('/m');

@@ -1702,14 +1702,17 @@ async fn ensure_autov3(
     .map_err(|_| "Hashing task failed")?
 }
 
+/// A version tied to the file, how it was tied, and whether CivitAI no longer has it.
+type Identified = (Value, CivitaiMatch, bool);
+
 /// Full-file SHA-256 first; on a miss the hash-bound fallbacks in order: local CivitAI
-/// sidecars, AutoV3, then a Forge `.json` model ID resolved against the file's hashes.
+/// sidecars, LoRA Manager metadata, AutoV3, then a Forge `.json` model ID resolved against the file's hashes.
 async fn identify_version(
     client: &reqwest::Client,
     p: &Provider,
     header: &Option<HeaderValue>,
     prepared: Prepared,
-) -> Result<(Prepared, Option<String>, Option<(Value, CivitaiMatch)>), String> {
+) -> Result<(Prepared, Option<String>, Option<Identified>), String> {
     let sha256 = prepared.sha256.clone();
     let autov3 = prepared.current.as_ref().and_then(|c| c.autov3.clone());
     if let Some(found) = provider_json(
@@ -1720,7 +1723,7 @@ async fn identify_version(
     )
     .await?
     {
-        return Ok((prepared, autov3, Some((found, CivitaiMatch::Sha256))));
+        return Ok((prepared, autov3, Some((found, CivitaiMatch::Sha256, false))));
     }
     // A local sidecar bound by the full hash; refresh its version when CivitAI still has it.
     let local = |prepared: &Prepared, autov3: Option<&str>| {
@@ -1728,14 +1731,17 @@ async fn identify_version(
     };
     let refresh = |found: Value| async move {
         let fresh = match found.get("id").and_then(Value::as_u64) {
-            Some(id) => provider_version(client, p, header, id).await.ok().flatten(),
-            None => None,
+            Some(id) => provider_version(client, p, header, id).await,
+            None => Ok(None),
         };
-        fresh.unwrap_or(found)
+        // Only an answer says that the version is gone; an outage does not.
+        let gone = matches!(fresh, Ok(None));
+        let found = fresh.ok().flatten().unwrap_or(found);
+        (found, CivitaiMatch::Sidecar, gone)
     };
-    if let Some(found) = local(&prepared, None) {
+    if let Some(found) = local(&prepared, None).or_else(|| prepared.foreign.manager.clone()) {
         let found = refresh(found).await;
-        return Ok((prepared, autov3, Some((found, CivitaiMatch::Sidecar))));
+        return Ok((prepared, autov3, Some(found)));
     }
     let (prepared, autov3) = ensure_autov3(prepared, autov3).await?;
     if let Some(hash) = autov3.as_deref() {
@@ -1748,11 +1754,11 @@ async fn identify_version(
         .await?
         .filter(|v| identify::version_matches(v, &sha256, Some(hash)))
         {
-            return Ok((prepared, autov3, Some((found, CivitaiMatch::Autov3))));
+            return Ok((prepared, autov3, Some((found, CivitaiMatch::Autov3, false))));
         }
         if let Some(found) = local(&prepared, Some(hash)) {
             let found = refresh(found).await;
-            return Ok((prepared, autov3, Some((found, CivitaiMatch::Sidecar))));
+            return Ok((prepared, autov3, Some(found)));
         }
     }
     let ids = prepared.foreign.forge.as_ref().map(identify::forge_ids);
@@ -1765,7 +1771,7 @@ async fn identify_version(
         _ => vec![],
     };
     let found = identify::first_match(&versions, &sha256, autov3.as_deref())
-        .map(|found| (found, CivitaiMatch::Sidecar));
+        .map(|found| (found, CivitaiMatch::Sidecar, false));
     Ok((prepared, autov3, found))
 }
 
@@ -1782,8 +1788,9 @@ pub async fn fetch(
     let client = client_for(false, None)?;
     let (prepared, autov3, found) = identify_version(&client, p, &header, prepared).await?;
     let civitai = match found {
-        Some((version, matched)) => {
+        Some((version, matched, gone)) => {
             let mut info = civitai_info(&version)?;
+            info.gone = gone;
             info.matched_by = (matched != CivitaiMatch::Sha256).then_some(matched);
             Some(info)
         }
@@ -1937,7 +1944,8 @@ async fn complete(
         civitai,
         source: Some(source.stamp.clone()),
     };
-    // Forge activation text fills trigger words only when the user has none in DEAS yet.
+    // Words from other tools fill in only when the user has none in DEAS yet. LoRA Manager's are
+    // taken when they say something else than CivitAI, which shows and updates its own.
     let trigger_words = current
         .as_ref()
         .and_then(|c| c.trigger_words.clone())
@@ -1946,6 +1954,12 @@ async fn complete(
                 .forge
                 .as_ref()
                 .and_then(identify::forge_trigger_words)
+        })
+        .or_else(|| {
+            let provider = info.civitai.as_ref().map(|c| &c.trained_words);
+            foreign
+                .manager_words
+                .filter(|words| provider != Some(words))
         });
     tokio::task::spawn_blocking(move || {
         // Includes the first check after the network await, before any cache write.
@@ -2342,6 +2356,19 @@ pub async fn native_models_civitai_ids(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+/// Whether one of these listed files, whose drive was not connected, can be reached again.
+#[tauri::command]
+pub async fn native_models_reachable(paths: Vec<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .take(64)
+            .map(Path::new)
+            .any(|path| path.is_absolute() && is_model(path) && path.is_file())
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub async fn native_model_info(
@@ -4819,6 +4846,68 @@ mod tests {
         .unwrap();
         let (_, result) = fetch_fixture_routes(&other, || {}, |_, _| None).await;
         assert!(result.unwrap().info.unwrap().civitai.is_none());
+    }
+
+    #[tokio::test]
+    async fn lora_manager_metadata_fills_in_for_a_model_deleted_on_civitai() {
+        let root = tempfile::tempdir().unwrap();
+        let (path, sha256, _) = tensor_fixture(root.path(), "lora.safetensors");
+        let manager = path.with_file_name("lora.metadata.json");
+        let write = |sha256: &str, civitai: Value| {
+            let json = serde_json::json!({"file_name":"lora","sha256":sha256,"civitai_deleted":true,"civitai":civitai});
+            std::fs::write(&manager, json.to_string()).unwrap();
+            let _ = std::fs::remove_file(sidecar(&path));
+        };
+        // Its own SHA-256 is the proof: this record lists no files.
+        let long = format!("{}, tail", "x".repeat(190));
+        let record = serde_json::json!({"id":31,"modelId":41,"name":"v1","baseModel":"SDXL 1.0","creator":{"username":"maker"},
+            "model":{"name":"Deleted","type":"LORA"},"trainedWords":["one, phrase",long.clone() + "<3 and more"]});
+        write(&sha256, record.clone());
+        let (_, result) = fetch_fixture_routes(&path, || {}, |_, _| None).await;
+        let model = result.unwrap();
+        let civitai = model.info.unwrap().civitai.unwrap();
+        assert_eq!((civitai.model_id, civitai.version_id), (41, 31));
+        assert_eq!(civitai.matched_by, Some(CivitaiMatch::Sidecar));
+        assert!(civitai.gone);
+        assert_eq!(
+            model.trigger_words,
+            Some(vec![
+                "one, phrase".into(),
+                "x".repeat(190),
+                "tail<3 and more".into()
+            ])
+        );
+
+        // Typed words alone, as for a model that never was on CivitAI.
+        write(&sha256, serde_json::json!({"trainedWords":["typed"]}));
+        let (_, result) = fetch_fixture_routes(&path, || {}, |_, _| None).await;
+        let model = result.unwrap();
+        assert!(model.info.unwrap().civitai.is_none());
+        assert_eq!(model.trigger_words, Some(vec!["typed".into()]));
+
+        // A version CivitAI still serves is refreshed; the same words are not stored twice.
+        let mut same = record.clone();
+        same["trainedWords"] = serde_json::json!(["style"]);
+        write(&sha256, same.clone());
+        let (_, result) = fetch_fixture_routes(
+            &path,
+            || {},
+            move |_, line| {
+                line.contains("/model-versions/31 ")
+                    .then(|| same.to_string())
+            },
+        )
+        .await;
+        let model = result.unwrap();
+        assert!(!model.info.unwrap().civitai.unwrap().gone);
+        assert_eq!(model.trigger_words, None);
+
+        // Metadata of another file under this name is ignored.
+        write(&"1".repeat(64), record);
+        let (_, result) = fetch_fixture_routes(&path, || {}, |_, _| None).await;
+        let model = result.unwrap();
+        assert!(model.info.unwrap().civitai.is_none());
+        assert_eq!(model.trigger_words, None);
     }
 
     #[tokio::test]

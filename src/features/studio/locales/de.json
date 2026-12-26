@@ -13,6 +13,7 @@
   "modelCheck.status.unknown": "Kompatibilität unbekannt",
   "modelCheck.status.missing": "Nicht verfügbar",
   "modelCheck.reason.metadata": "Ungültige oder veraltete Modellmetadaten; Deklaration reparieren/zurücksetzen",
+  "modelCheck.reason.offline": "Das Laufwerk ist nicht verbunden",
   "modelCheck.reason.integrity": "Dateiintegrität verletzt; Datei ersetzen",
   "modelCheck.reason.pickleFormat": "Pickel-Format (.pt/.pth/.bin): ComfyUI kann beim Laden Code aus dieser Datei ausführen",
   "modelCheck.reason.conflict": "Header und Identitätsnachweis widersprechen sich",

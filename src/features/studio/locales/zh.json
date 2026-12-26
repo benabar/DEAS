@@ -13,6 +13,7 @@
   "modelCheck.status.unknown": "兼容性未知",
   "modelCheck.status.missing": "不可用",
   "modelCheck.reason.metadata": "模型元数据无效或过期；请修复或重置声明",
+  "modelCheck.reason.offline": "文件所在的驱动器未连接",
   "modelCheck.reason.integrity": "文件完整性检查失败；请替换文件",
   "modelCheck.reason.pickleFormat": "Pickle 格式（.pt/.pth/.bin）：ComfyUI 加载此文件时可能执行其中的代码",
   "modelCheck.reason.conflict": "文件头与身份信息冲突",

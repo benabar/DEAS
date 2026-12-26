@@ -6,7 +6,7 @@ export interface ModelCheckContext {family?:string;component?:readonly string[];
 export function checkModel(model?:LocalModel,context:ModelCheckContext={}):ModelCheck {
  const remote=context.remote===true||model?.path==='';
  const native=remote?undefined:model?.check;
- const result:ModelCheck={integrity:remote?'unchecked':model?.integrity?'broken':native?.integrity??'unchecked',identity:native?.identity??(!remote&&model?.info&&!model.infoUnverified?'sha256':'unverified'),compatibility:native?.compatibility??'unknown',availability:!remote&&model?'available':'unknown',evidence:[...(native?.evidence??[])],reasons:[...(native?.reasons.filter(r=>r.code!=='unverified')??[])]};
+ const result:ModelCheck={integrity:remote?'unchecked':model?.integrity?'broken':native?.integrity??'unchecked',identity:native?.identity??(!remote&&model?.info&&!model.infoUnverified?'sha256':'unverified'),compatibility:native?.compatibility??'unknown',availability:!remote&&model?model.offline?'missing':'available':'unknown',evidence:[...(native?.evidence??[])],reasons:[...(native?.reasons.filter(r=>r.code!=='unverified')??[])]};
  const reason=(code:string,detail?:string)=>{if(!result.reasons.some(r=>r.code===code&&r.detail===detail))result.reasons.push({code,...(detail?{detail}:{})});};
  const block=(code:string,detail?:string)=>{result.compatibility='blocked';reason(code,detail);};
  if(remote)reason('remote');
@@ -15,6 +15,7 @@ export function checkModel(model?:LocalModel,context:ModelCheckContext={}):Model
   if(model.familyEvidence)result.evidence.push(model.familyEvidence);
   if(model.component)result.evidence.push('component');
   if(model.familyOverride)result.evidence.push('declaration');
+  if(model.offline)block('offline');
   if(model.metadataError)block('metadata');
   if(model.integrity)block('integrity');
   if(model.familyEvidence==='conflict')block('conflict');

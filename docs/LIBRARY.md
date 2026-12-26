@@ -153,11 +153,18 @@ not know that hash, DEAS tries these fallbacks in order and takes the first matc
    file's hash. A `.json` that names a different `sha256` belongs to an older file and is
    ignored.
 
+4. **ComfyUI LoRA Manager** `<name>.metadata.json` next to the model, when its `sha256`
+   is this file's. DEAS asks CivitAI for that version and keeps LoRA Manager's record when
+   it is gone. This comes right after step 1, before any tensor hash is computed. Notes,
+   tags and recommended strengths are not taken over, and LoRA Manager's *centralized*
+   sidecar folder is not read: switch it to *alongside* first.
+
 The detail panel shows how a record was matched: nothing extra for the full hash,
 *Matched by tensor hash*, *Matched through a local WebUI sidecar file* or *Linked
 manually*. Foreign sidecars are only read, never written, moved or deleted. When DEAS
 has no trigger words for a file yet, the `activation text` of a Forge `.json` becomes its
-trigger words (split at commas; edit them under **Trigger words**).
+trigger words (split at commas; edit them under **Trigger words**). Otherwise LoRA Manager's
+are taken, if they differ from CivitAI's.
 
 A file CivitAI does not know shows **Not found on CivitAI · last checked** with the
 date. Such files are **always looked up again**: **Only missing metadata or previews**
@@ -185,6 +192,13 @@ When only the time differs (some copy tools set a new one), the details are show
 otherwise it is another file and starts without the old details. Listing never hashes.
 A different file with the same name, size and time would be shown with the old details;
 **Fetch** also reads files whose place changed, and so corrects that.
+
+### Models on a drive that is not connected
+
+When a linked folder, a mount point or an additional models folder is not there, its models
+stay in the lists as *Its drive is not connected* and cannot be run. DEAS looks every ten
+seconds whether they are back and then reads the folders again. A ComfyUI backend that was
+started without the drive may need a restart to see the files.
 
 ### Scan Files (Installed)
 

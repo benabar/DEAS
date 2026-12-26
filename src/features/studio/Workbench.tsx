@@ -851,7 +851,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
  useEffect(()=>{if(!models){previousUses.current=null;return;}const next=new Set(appliedUsageModels.map(modelUsageKey));if(previousUses.current){for(const m of appliedUsageModels)if(!previousUses.current.has(modelUsageKey(m)))recordModelUse(m);}previousUses.current=next;},[models!==null,appliedUsageKey]);
 
 
- const beginnerLoraModels=loraModels.filter(m=>!!family&&m.family===(family.loraFamily??family.id)&&supportedLoraFormat(m)&&!m.metadataError);
+ const beginnerLoraModels=loraModels.filter(m=>!!family&&m.family===(family.loraFamily??family.id)&&supportedLoraFormat(m)&&!m.metadataError&&!m.offline);
  const beginnerLoraDraft=useRef<BeginnerLoraDraft|null>(readPref('beginner.loras',null,isBeginnerLoraDraft));
  const changeBeginnerLoras=(next:BeginnerLora[])=>{if(!model)return;const allowed=new Set(beginnerLoraModels.map(m=>m.name));const before=new Set(loras.map(l=>l.name)),after=new Set(next.map(l=>l.name));rememberLoraStrengths(loras.filter(l=>!after.has(l.name)));const safe=next.filter(l=>allowed.has(l.name)).map(l=>before.has(l.name)?l:{...l,strength:rememberedStrength(l.name)});setLoras(safe);beginnerLoraDraft.current={model:identity(model),loras:safe};writePref('beginner.loras',beginnerLoraDraft.current);};
 

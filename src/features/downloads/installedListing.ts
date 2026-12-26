@@ -1,5 +1,5 @@
 import { MODEL_LIBRARY_UPDATED,patchModels,modelPathKey,type ModelLibraryUpdate,publishModelLibrary,refreshModelPreviews } from '../../lib/modelLibrary';
-import { scanModels, type LocalModel, type ModelRefreshScope } from '../../lib/models';
+import { modelsReachable, scanModels, type LocalModel, type ModelRefreshScope } from '../../lib/models';
 import { reportLibraryError } from './libraryDiagnostics';
 
 // One folder's listing for this app session. Never persist model metadata or cache
@@ -21,6 +21,7 @@ export function loadInstalledListing(root:string, refresh=false, reloadIndex=fal
    (scope.category==='models'?['checkpoints','diffusion_models'].includes(model.category):model.category===scope.category)&&
    (!scope.folder||model.name.replace(/\\/g,'/').startsWith(scope.folder+'/'));
   const fresh=refresh&&!quiet?new Map(refreshModelPreviews(patched.filter(inScope)).map(model=>[model.path,model])):null;
+  noteOffline(root,value);
   const models=fresh?patched.map(model=>fresh.get(model.path)??model):patched;
   const changed=!quiet||!entry.models||listingKey(entry.models)!==listingKey(models);
   entry.models=models;
@@ -99,12 +100,30 @@ export function refreshModelIndex(root:string,extraRoots:string[]=[]):Promise<vo
    const before=await scanModels(root,extraRoots);
    await scanModels(root,extraRoots,true);
    const complete=await scanModels(root,extraRoots);
+   noteOffline(root,complete);
    if(listingKey(before)!==listingKey(complete))publishModelLibrary({root,complete});
   }catch(error){reportLibraryError('listing');throw error;}
  };
  const next=downloadRefresh.then(run,run);
  downloadRefresh=next.catch(()=>{});
  return next;
+}
+// One file of each folder on a drive that is not connected, as of the last listing.
+let offline:{root:string;paths:string[]}={root:'',paths:[]};
+function noteOffline(root:string,models:LocalModel[]) {
+ const folders=new Map(models.filter(model=>model.offline).map(model=>[model.path.replace(/[\\/][^\\/]*$/,''),model.path]));
+ offline={root,paths:[...folders.values()].slice(0,64)};
+}
+/** Lists models again once their drive is back. Asks only while some are missing, and only for those files. */
+export function watchOfflineModels(root:string,extraRoots:string[]=[],every=10_000):()=>void {
+ let busy=false;
+ const timer=setInterval(()=>{
+  if(busy||offline.root!==root||!offline.paths.length)return;
+  busy=true;
+  // A failed refresh is already in Logs; the next round asks again.
+  void modelsReachable(offline.paths).then(back=>back?refreshModelIndex(root,extraRoots):undefined).catch(()=>{}).finally(()=>{busy=false;});
+ },every);
+ return()=>clearInterval(timer);
 }
 const checkedRoots=new Set<string>();
 /** Once per app session and set of model folders. */
@@ -120,7 +139,7 @@ export function rememberInstalledListing(root:string, models:LocalModel[]) {
  if(listing?.root===root)listing.models=models;
 }
 
-export function clearInstalledListing() { listing=undefined; refreshedDownloads.clear(); checkedRoots.clear(); downloadRefresh=Promise.resolve(); }
+export function clearInstalledListing() { listing=undefined; offline={root:'',paths:[]}; refreshedDownloads.clear(); checkedRoots.clear(); downloadRefresh=Promise.resolve(); }
 
 // Edit meta can be used from Studio while Library is unmounted.
 if(typeof window!=='undefined')window.addEventListener('deas:model-family-changed',event=>{

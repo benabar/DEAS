@@ -11,6 +11,8 @@ use std::io::Seek;
 const MAX_FOREIGN_SIDECAR: u64 = 4 * 1024 * 1024;
 // Bound the version list taken from a model record or sidecar.
 const MAX_VERSIONS: usize = 200;
+// The limit of `validate_trigger_words`.
+const MAX_WORD: usize = 200;
 // Bound the safetensors header so a corrupt length cannot request a huge seek target.
 const MAX_SAFETENSORS_HEADER: u64 = 100 * 1024 * 1024;
 
@@ -31,6 +33,10 @@ pub(super) struct ForeignSidecars {
     pub versions: Vec<Value>,
     /// A1111/Forge user metadata (`<stem>.json`), when it does not name a different file hash.
     pub forge: Option<Value>,
+    /// LoRA Manager's CivitAI record. Its `sha256` names this file, so it needs no other proof.
+    pub manager: Option<Value>,
+    /// LoRA Manager's trigger words, as edited there.
+    pub manager_words: Option<Vec<String>>,
 }
 
 pub(super) fn valid_autov3(value: &str) -> bool {
@@ -200,7 +206,35 @@ pub(super) fn foreign_sidecars(source: &Source, sha256: &str) -> ForeignSidecars
             .and_then(Value::as_str)
             .is_none_or(|hash| hash.is_empty() || hash.eq_ignore_ascii_case(sha256))
     });
+    // ComfyUI LoRA Manager keeps what CivitAI has since deleted. Records it could not fill, or
+    // that only hold typed trigger words, have no usable version.
+    if let Some(manager) = read_foreign(source, &format!("{stem}.metadata.json")).filter(|m| {
+        m.get("sha256")
+            .and_then(Value::as_str)
+            .is_some_and(|hash| hash.eq_ignore_ascii_case(sha256))
+    }) {
+        if let Some(record) = manager.get("civitai") {
+            found.manager = candidates(record)
+                .into_iter()
+                .find(|version| civitai_info(version).is_ok());
+            found.manager_words = record
+                .get("trainedWords")
+                .and_then(Value::as_array)
+                .and_then(|words| manager_trigger_words(words));
+        }
+    }
     found
+}
+
+/// One phrase per entry; an entry too long for DEAS is split at its commas.
+fn manager_trigger_words(words: &[Value]) -> Option<Vec<String>> {
+    clean_words(words.iter().filter_map(Value::as_str).flat_map(|word| {
+        if word.trim().len() > MAX_WORD {
+            word.split(',').collect()
+        } else {
+            vec![word]
+        }
+    }))
 }
 
 fn positive_id(value: Option<&Value>) -> Option<u64> {
@@ -221,9 +255,12 @@ pub(super) fn forge_ids(forge: &Value) -> (Option<u64>, Option<u64>) {
 
 /// Forge/A1111 "activation text" as DEAS trigger words (comma-separated phrases).
 pub(super) fn forge_trigger_words(forge: &Value) -> Option<Vec<String>> {
-    let text = forge.get("activation text")?.as_str()?;
+    clean_words(forge.get("activation text")?.as_str()?.split(','))
+}
+
+fn clean_words<'a>(parts: impl Iterator<Item = &'a str>) -> Option<Vec<String>> {
     let mut words: Vec<String> = vec![];
-    for part in text.split(',') {
+    for part in parts {
         let clean: String = part.chars().filter(|c| !c.is_control()).collect();
         let clean = clean.trim();
         if clean.is_empty() {
@@ -231,7 +268,7 @@ pub(super) fn forge_trigger_words(forge: &Value) -> Option<Vec<String>> {
         }
         let mut word = String::new();
         for c in clean.chars() {
-            if word.len() + c.len_utf8() > 200 {
+            if word.len() + c.len_utf8() > MAX_WORD {
                 break;
             }
             word.push(c);
