@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coarseSteps, smallCanvas, speedPlan, withoutOverdrive, type SpeedRun } from '../src/lib/overdrive.ts';
+import { coarseSteps, smallCanvas, speedOf, speedPlan, withoutOverdrive, type SpeedRun } from '../src/lib/overdrive.ts';
 import { generationSettings } from '../src/lib/imageMetadata.ts';
 
 const turbo: SpeedRun = { family: 'minimax-h3', speed: 'overdrive', steps: 8, sampler: 'euler', scheduler: 'simple', shiftVideo: 10, width: 1344, height: 768, frames: 158 };
@@ -17,10 +17,14 @@ test('a speed is used only where it was measured, and the plan says why not', ()
   assert.deepEqual(speedPlan({ ...turbo, speed: undefined }), { sparse: false });
   assert.deepEqual(speedPlan({ ...turbo, speed: 'fast' }), { sparse: true });
   assert.deepEqual(speedPlan(turbo), { sparse: true, coarse: { width: 896, height: 512, steps: 3 } });
-  assert.deepEqual(speedPlan({ ...turbo, steps: 30 }), { sparse: true, cache: true });
+  assert.deepEqual(speedPlan({ ...turbo, speed: 'fast', steps: 30 }), { sparse: true, cache: true });
+  assert.deepEqual(speedPlan({ ...turbo, steps: 30 }), { sparse: true, cache: true, leftOut: 'steps' });
+  for (const change of [{ steps: 19 }, { dials: true }, { multiPass: true }, { cache: true }, { continuity: true }, { family: 'ltx-2', frames: 241 }]) assert.deepEqual(speedPlan({ ...turbo, speed: 'fast', steps: 30, ...change }), { sparse: true }, JSON.stringify(change));
+  assert.deepEqual(['minimax-h3', 'ltx-2', 'ltx-2.5', 'wan', 'minimax-h3-hyperflow', 'sdxl'].map(f => speedOf(undefined, f)), ['fast', 'fast', 'fast', 'fast', '', '']);
+  assert.equal(speedOf('', 'wan'), '');
   for (const [change, leftOut, sparse] of [
     [{ family: 'minimax-h3-hyperflow' }, 'family', false], [{ family: 'ltx-2' }, 'fastOnly', true], [{ family: 'wan', frames: 81 }, 'fastOnly', true], [{ width: 512, height: 512, frames: 90 }, 'tiny', false], [{ compile: true }, 'compile', false], [{ transition: true }, 'transition', false],
-    [{ steps: 15 }, 'steps', true], [{ steps: 30, dials: true }, 'dials', true], [{ sampler: 'res_multistep' }, 'schedule', true], [{ shiftVideo: 1 }, 'schedule', true],
+    [{ steps: 15 }, 'steps', true], [{ steps: 30, dials: true }, 'steps', true], [{ sampler: 'res_multistep' }, 'schedule', true], [{ shiftVideo: 1 }, 'schedule', true],
     [{ cache: true }, 'cache', true], [{ multiPass: true }, 'multiPass', true], [{ continuity: true }, 'continuity', true], [{ width: 96, height: 64, frames: 90000 }, 'size', true], [{ width: 832, height: 480, frames: 124 }, 'small', true],
   ] as const) assert.deepEqual(speedPlan({ ...turbo, ...change }), { sparse, leftOut }, leftOut);
 });

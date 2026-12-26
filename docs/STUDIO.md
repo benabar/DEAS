@@ -794,17 +794,17 @@ The **Metadata** button in the preview's top strip (shown while an image or job 
 
 Generate has aspect and resolution pickers with automatic reference aspect only for media-input pipelines, Director ratios plus ultrawide/portrait formats, custom ratios, one native/model-default resolution derived from the active model family, resolution/megapixel presets through 4K, custom megapixels and exact width × height. Preset names use the Director pixel-budget convention, not a guaranteed fixed vertical edge. Steps, CFG, Denoise, Context padding and Mask Blur have a slider under their number field; both edit the same value. Dimensions snap to the selected family’s declared grid (SDXL 64, H3/LTX 32, Wan 16); entering width/height explicitly overrides automatic aspect. Existing remembered dimensions remain fixed until another mode is selected.
 
-**Speed** (0.4.35, MiniMax H3, LTX 2.3/2.5 and Wan 2.2 videos; also in Beginner, and for a film in step 1 of Movie Maker): *Normal*, *Fast* or *Overdrive*. MiniMax H3 starts with **Fast**, the others with *Normal*.
+**Speed** (0.4.35, MiniMax H3, LTX 2.3/2.5 and Wan 2.2 videos; also in Beginner, and for a film in step 1 of Movie Maker): *Normal*, *Fast* or *Overdrive*. **Fast** is the default.
 
-- **Fast** uses sparse attention: each part of the video looks closely only at what matters to it. For MiniMax H3 (Sol) prompt, references and sound stay exact. Recommended: much less time, steady picture and sound.
-- **Overdrive** (MiniMax H3 only) is quicker still, with less consistent picture and sound: good for trying things out. Up to 10 steps with *euler* and *simple* the first steps run on a canvas of about two thirds; from 20 steps on DEAS skips steps that change little. DEAS goes by the settings of the run, not by the name of the model, so a normal model with a turbo LoRA counts as turbo.
-- The line under the choice says what happens in this run. Overdrive becomes Fast by itself with 11 to 19 steps, for small clips, in Continuity and Seamless takes, and together with Multi-pass or a step cache. Clips too small to gain anything, and torch.compile, stay at normal speed. The Run Plan lists it, and *Use these settings* brings it back.
+- **Fast** uses sparse attention: each part of the video looks closely only at what matters to it. For MiniMax H3 (Sol) prompt, references and sound stay exact, and from 20 steps on DEAS also skips steps that change little (not with Continuity, Multi-pass, Dials or a cache of your own). Recommended: much less time, steady picture and sound.
+- **Overdrive** (MiniMax H3 only) is quicker still, with less consistent picture and sound: good for trying things out. Up to 10 steps with *euler* and *simple* the first steps run on a canvas of about two thirds; with more steps it is the same as Fast. DEAS goes by the settings of the run, not by the name of the model, so a normal model with a turbo LoRA counts as turbo.
+- The line under the choice says what happens in this run. Overdrive becomes Fast by itself with more than 10 steps, for small clips, in Continuity and Seamless takes, and together with Multi-pass or a step cache. Clips too small to gain anything, and torch.compile, stay at normal speed. The Run Plan lists it, and *Use these settings* brings it back.
 - Measured on a 16 GB card:
 
 | Clip | Normal | Fast | Overdrive |
 |---|---|---|---|
 | MiniMax H3 turbo, 1344×768, 6.6 s, 8 steps | 214 s | 124 s | 102 s |
-| MiniMax H3, the same with 30 steps | 737 s | 394 s | 213 s |
+| MiniMax H3, the same with 30 steps | 737 s | 213 s | as Fast |
 | MiniMax H3, singing RefMod, 832×480, 14 s | 411 s | 324 s | - |
 | Wan 2.2, 1280×720, 5 s, 4 steps | 143 s | 76 s | - |
 | LTX 2.3, 1280×704, 10 s, 8 steps | 135 s | 110 s | - |

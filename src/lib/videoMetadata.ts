@@ -46,15 +46,14 @@ export function videoStages(graph:Record<string,unknown>,samplerKey:string,model
   return found[0]?{key:found[0][0],type:String((found[0][1] as Node).class_type),inputs:inputs(found[0][1] as Node)}:undefined;
  };
  // The model chain in front of the sampler: shifts and the Options patches.
- const options:Record<string,unknown>={};let link=model,cached=false;
+ const options:Record<string,unknown>={};let link=model;
  for(let depth=0;depth<64;depth++){
   const n=at(link)?.[1];if(!n)break;
   const p=inputs(n);
   if(n.class_type==='MiniMaxH3SigmaShift'){stages.shiftVideo=num(p.shift_video);stages.shiftAudio=num(p.shift_audio);}
   if(n.class_type==='ModelSamplingSD3')stages.shiftHigh=num(p.shift);
-  if(n.class_type==='BlockSparseAttention'&&p.selection==='sol-attn')options.speed=p.deas_speed==='overdrive'||cached?'overdrive':'fast';
+  if(n.class_type==='BlockSparseAttention'&&p.selection==='sol-attn')options.speed=p.deas_speed==='overdrive'?'overdrive':'fast';
   if(n.class_type==='BlockSparseAttention'&&p.selection==='spark-attn')options.speed='fast';
-  if(n.class_type==='MiniMaxH3Cache')cached=true;
   if(n.class_type==='ModelAttentionBackend')options.attention=str(p.attention);
   if(n.class_type==='PathchSageAttentionKJ')options.sage=str(p.sage_attention);
   if(n.class_type==='TorchCompileModel')options.compile=str(p.backend);

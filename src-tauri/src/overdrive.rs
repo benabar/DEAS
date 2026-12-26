@@ -1,5 +1,5 @@
 //! Overdrive (docs/PLAN.md UX-34): `options.speed` makes a generation faster at a small price.
-//! `fast` = sparse attention; `overdrive` = that, and the first steps on a smaller canvas. Only setups
+//! `fast` = sparse attention, and the step cache in long schedules; `overdrive` = that, and the first steps of a turbo run on a smaller canvas. Only setups
 //! that were measured are used; everything else keeps the plain graph, with the reason in `Plan::left_out`.
 use serde_json::{json, Value};
 
@@ -108,8 +108,22 @@ pub(crate) fn plan(i: &Value) -> Plan {
     if tokens < SPARSE_TOKENS {
         return out("tiny");
     }
+    let continuity = &i["h3"]["continuity"];
+    let kept = continuity["capture"] == true
+        || continuity["sourceId"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty());
+    let steps = i["steps"].as_u64().unwrap_or(0);
+    // Not measured with Continuity and Multi-pass, nor with Dials, which change single steps on purpose.
+    let cache = i["family"] == "minimax-h3"
+        && steps >= CACHE_STEPS
+        && !kept
+        && i.get("multiPass").is_none()
+        && o.get("cache").is_none()
+        && crate::jobs_video::active_dials(i).next().is_none();
     let sparse = |left_out| Plan {
         sparse: true,
+        cache,
         left_out,
         ..Default::default()
     };
@@ -119,12 +133,7 @@ pub(crate) fn plan(i: &Value) -> Plan {
     if i["family"] != "minimax-h3" {
         return sparse(Some("fastOnly"));
     }
-    let continuity = &i["h3"]["continuity"];
-    if continuity["capture"] == true
-        || continuity["sourceId"]
-            .as_str()
-            .is_some_and(|s| !s.is_empty())
-    {
+    if kept {
         // The pack stores the take straight from the sampler its Director drives, at its canvas.
         return sparse(Some("continuity"));
     }
@@ -133,18 +142,6 @@ pub(crate) fn plan(i: &Value) -> Plan {
     }
     if o.get("cache").is_some() {
         return sparse(Some("cache"));
-    }
-    let steps = i["steps"].as_u64().unwrap_or(0);
-    if steps >= CACHE_STEPS {
-        // Not measured with Dials, which change single steps on purpose.
-        if crate::jobs_video::active_dials(i).next().is_some() {
-            return sparse(Some("dials"));
-        }
-        return Plan {
-            sparse: true,
-            cache: true,
-            ..Default::default()
-        };
     }
     if steps > TURBO_STEPS {
         return sparse(Some("steps"));
@@ -326,8 +323,23 @@ mod tests {
         assert_eq!(g["ODH"]["inputs"]["model"], json!(["OD", 0]));
         assert_eq!(g["D"]["inputs"]["fl2va_model"], json!(["ODH", 0]));
         assert!(g.get("ODG").is_none());
+        assert_eq!(plan(&i).left_out, Some("steps"));
         i["options"]["speed"] = json!("fast");
-        assert!(compile(&i).get("ODH").is_none());
+        assert_eq!(compile(&i)["ODH"], g["ODH"]);
+        for change in [
+            json!({"steps":19}),
+            json!({"dials":[{"dial":"dials/h3_motion.safetensors","strength":1.5}]}),
+            json!({"multiPass":{"passes":2,"steps":4,"denoise":0.3}}),
+            json!({"options":{"speed":"fast","cache":{"node":"EasyCache","threshold":0.05}}}),
+        ] {
+            let mut other = i.clone();
+            other
+                .as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            let plan = plan(&other);
+            assert!(plan.sparse && !plan.cache, "{change}");
+        }
     }
 
     #[test]
@@ -398,10 +410,6 @@ mod tests {
                 (&|i: &mut Value| i["steps"] = json!(15)) as &dyn Fn(&mut Value),
             ),
             ("schedule", &|i| i["sampler"] = json!("res_multistep")),
-            ("dials", &|i| {
-                i["steps"] = json!(30);
-                i["dials"] = json!([{"dial":"dials/h3_motion.safetensors","strength":1.5}]);
-            }),
             ("schedule", &|i| i["h3"]["shiftVideo"] = json!(1)),
             ("small", &|i| {
                 i["width"] = json!(832);

@@ -17,7 +17,8 @@ Windows, 16 GB Ada card, ComfyUI 0.49, INT8 models, one seed, first-frame clips;
 - **Speech** is recognised in all H3 and LTX 2.3 clips. LTX 2.5 adds words of its own at normal speed, too.
 - **From DEAS's own compiler:** LTX 2.3 126 s, Wan 89 s, LTX with two passes 121 s to 87 s, same pictures as the bench graphs.
 - **Gates:** typecheck, core, Clippy (Linux), Rust 2,883 passed, full UI run 3,361 passed in two of three runs, one changing failure in the third.
-- **Not checked:** the owner's eye, a whole film, LTX continuations, other cards, native clicks.
+- **Owner's decision after the comparison videos (2026-12-26):** Fast is the default for LTX and Wan, too, and uses the H3 Cache from 20 steps on.
+- **Not checked:** a whole film, LTX continuations, other cards, native clicks.
 
 ## Speed: Fast and Overdrive for MiniMax H3 (UX-34, 0.4.35, 2026-12-26)
 
