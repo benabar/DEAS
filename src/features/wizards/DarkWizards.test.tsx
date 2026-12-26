@@ -663,6 +663,7 @@ it('names the user\'s own Continuity run as the reason no hand-over is offered w
   expect([grid.disabled, grid.getAttribute('title')]).toEqual([true, reason]);
   fireEvent.click(document.querySelector('[data-wizard="movie"]')!);
   fireEvent.click(document.querySelector('[data-movie-scene-add]')!);
+  fireEvent.change(document.querySelector('[data-movie-seg-prompt]')!, { target: { value: 'A red car.' } });
   const movie = document.querySelector('[data-movie-run]') as HTMLButtonElement;
   expect([movie.disabled, movie.getAttribute('title')]).toEqual([true, reason]);
 });
@@ -676,6 +677,7 @@ it.each([['wizard', 'A wizard run is in progress …'], ['grid', 'The Grid wizar
   fireEvent.click(document.querySelector('[data-movie-scene-add]')!);
   fireEvent.click(document.querySelector('[data-movie-scene-card="seg-1"]')!);
   await waitFor(() => expect(document.querySelector('[data-movie-shot-nomodel]')).toBeNull()); // the model scan is in
+  fireEvent.change(document.querySelector('[data-movie-seg-prompt]')!, { target: { value: 'A red car.' } });
   for (const sel of ['[data-movie-run]', '[data-movie-shot-prepare]', '[data-movie-shot-make]']) {
     const button = document.querySelector(sel) as HTMLButtonElement;
     expect([button.disabled, button.getAttribute('title')], sel).toEqual([true, reason]);

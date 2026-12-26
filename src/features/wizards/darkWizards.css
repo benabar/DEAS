@@ -46,15 +46,8 @@
 /* Movie Maker 0.3.44 layout: steps, lanes, panel (layout only; card and button skins are the shared ones). */
 .movie-maker { position: relative; }
 .movie-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.movie-head > .movie-button-group { margin-left: auto; }
 .movie-button-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .movie-button-group > button { min-width: 9.5rem; justify-content: center; text-align: center; }
-.movie-steps { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; }
-.movie-steps > li { display: flex; align-items: center; gap: 6px; opacity: .7; }
-.movie-steps > li.is-done { opacity: 1; }
-.movie-step-n { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; border: 1px solid var(--line); border-radius: 50%; font-size: .75rem; }
-.movie-section { padding-top: 6px; border-top: 1px solid var(--line); }
-.movie-section-title { margin: 0; font-size: .9rem; }
 .movie-idea-head { grid-template-columns: minmax(12rem, 2fr) minmax(10rem, 1fr); }
 .movie-timeline-wrap { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
 .movie-timeline-tools { display: flex; flex-direction: column; gap: 6px; position: sticky; left: 0; }
@@ -112,9 +105,6 @@
 .wb-prompt-overlay.movie-panel.is-scene { border-top: 3px solid var(--blue); }
 .movie-media-use { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .movie-media-settings textarea { width: 100%; box-sizing: border-box; }
-.movie-steps > li.is-next { opacity: 1; font-weight: 600; }
-.movie-steps > li.is-next .movie-step-n { border-color: var(--blue); }
-.movie-next { font-weight: 600; }
 /* Movie Maker stays mounted while another wizard is shown; visible, it lays out like the form it wraps. */
 .wizards-movie-host:not([hidden]) { display: contents; }
 /* Step 1: title, aspect and the generation settings on one line (wrapping on narrow widths). */
@@ -208,7 +198,8 @@
 .movie-inline-fields > .forge-field { flex: 0 0 auto; }
 /* The finished film in step 4. */
 .movie-result { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 6px; }
-.movie-result .movie-player video { max-height: 40vh; }
+/* Whole above the button bar: the native player shows nothing while a part of it is covered. */
+.movie-result .movie-player :is(video, .native-video-surface) { max-height: 34vh; }
 /* 0.3.59: text fields in the movie panels behave like Generate's prompt field — a fixed starting height of a few lines, then
    scrolling, and a corner handle to make them taller (the detached-editor skin makes its one textarea fill the window; not here). */
 .wb-prompt-overlay.movie-panel textarea { flex: none; box-sizing: border-box; width: 100%; height: calc(1.4em * 4 + 18px); min-height: calc(1.4em * 2 + 18px); max-height: 60vh; margin: 0; padding: 8px 10px; border: 1px solid rgb(var(--ink-rgb) / 0.125); border-radius: 4px; background: var(--field); font-size: 13px; line-height: 1.4; resize: vertical; overflow-y: auto; }
@@ -255,3 +246,64 @@
 .movie-working-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .wizards-pick .movie-working { justify-self: start; margin-top: 4px; }
 .movie-forge { display: grid; gap: 4px; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--copper); border-radius: 6px; }
+
+/* 0.4.36: the guided way. One step open at a time, a checklist in the first, and one button that always does the next thing. */
+.movie-maker { padding-bottom: 0; }
+.movie-maker [hidden] { display: none !important; }
+.movie-head > .movie-title { flex: 1 1 12rem; min-width: 0; max-width: 26rem; }
+.movie-head > .movie-button-group { margin-left: auto; }
+.movie-head > .movie-button-group > button { min-width: 0; }
+.movie-maker .movie-link { min-height: 32px; padding: 0 8px; border: 0; background: none; color: var(--blue-hi); font-size: .85rem; cursor: pointer; text-align: center; }
+.movie-maker .movie-link:hover { text-decoration: underline; }
+.movie-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.movie-kinds-wrap:not([hidden]) { display: grid; gap: 4px; max-width: 60rem; padding: 12px 0; }
+.movie-kinds-title { margin: 0; font-size: 1.35rem; }
+.movie-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 14px; margin-top: 14px; }
+.movie-kind { display: grid; align-content: start; gap: 6px; padding: 20px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); color: inherit; text-align: left; cursor: pointer; }
+.movie-kind:hover, .movie-kind:focus-visible { border-color: var(--blue); }
+.movie-kind svg { width: 30px; height: 30px; fill: none; stroke: var(--blue); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.movie-kind strong { font-size: 1.05rem; }
+.movie-guide:not([hidden]) { display: grid; gap: 8px; min-width: 0; }
+.movie-step { scroll-margin-top: 4rem; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+.movie-step.is-open { border-color: var(--blue); background: none; }
+.movie-step-title { margin: 0; font: inherit; }
+.movie-step-head { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; border: 0; border-radius: 12px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.movie-step.is-open .movie-step-head { cursor: default; }
+.movie-step.is-later .movie-step-n, .movie-step.is-later .movie-step-text { opacity: .65; }
+.movie-step-n { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border: 2px solid var(--line-strong); border-radius: 50%; font-weight: 700; font-size: .9rem; }
+.movie-step.is-open .movie-step-n { border-color: var(--blue); color: var(--blue-hi); }
+.movie-step.is-done .movie-step-n { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.movie-step-text { display: grid; flex: 1; min-width: 0; }
+.movie-step-text strong { font-size: 1rem; }
+.movie-step-text .forge-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.movie-step-change { flex: none; color: var(--blue-hi); font-size: .85rem; }
+.movie-step-body:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 2px 16px 16px; }
+.movie-needs { display: grid; margin: 0; padding: 0; list-style: none; }
+.movie-needs > li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.movie-needs > li:last-child { border-bottom: 0; }
+.movie-need-mark { flex: none; width: 1.9rem; text-align: center; font-weight: 700; color: var(--muted); }
+.movie-needs .is-ok .movie-need-mark { color: var(--ok); }
+.movie-needs .is-need .movie-need-mark { color: var(--accent); }
+.movie-need-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; }
+.movie-needs .is-hint .movie-need-text, .movie-needs .is-wait .movie-need-text { color: var(--muted); }
+.movie-essentials { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; }
+.movie-length:not([hidden]) { display: flex; align-items: flex-end; gap: 8px; }
+.movie-chips { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.movie-chips button { min-height: 32px; padding: 0 12px; border: 0; background: none; color: inherit; font-size: .85rem; cursor: pointer; }
+.movie-chips button[aria-pressed="true"] { background: var(--ok-soft); color: var(--ok); }
+.movie-more { padding-top: 10px; border-top: 1px solid var(--line); }
+.movie-more > summary, .movie-saved > summary { cursor: pointer; color: var(--blue-hi); font-size: .9rem; }
+.movie-more[open] { display: grid; gap: 10px; }
+.movie-planner { display: grid; gap: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.movie-revise-used { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.movie-revise-used > .forge-field { flex: 1 1 18rem; min-width: 0; }
+.movie-saved[open] { display: grid; gap: 6px; }
+/* Follows the page's lower edge: what is missing or running, and the next thing to do. */
+.movie-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: auto; padding: 12px 4px; border-top: 1px solid var(--line-strong); background: var(--panel); }
+.movie-bar-text { display: grid; gap: 2px; flex: 1 1 16rem; min-width: 0; }
+.movie-bar-text > strong.is-warn { color: var(--accent); }
+.movie-bar progress { width: 100%; max-width: 26rem; height: 6px; accent-color: var(--accent); }
+.movie-maker .movie-bar .movie-main { min-height: 44px; padding-inline: 26px; font-size: 1rem; font-weight: 650; }
+.movie-pool-empty { display: contents; }
+.movie-pool-empty .movie-media > :is(.movie-button-group, [data-movie-media-empty]) { display: none; }
+.movie-pool-empty .movie-media { display: contents; }

@@ -150,6 +150,7 @@ An item is only as accepted as its strongest evidence. Keep the levels separate.
 | [UX-30](#ux-30--studio-refocus-fix) | Studio refocus fix | ACCEPT | NATIVE, OWNER | §4.6 |
 | [UX-32](#ux-32--my-wildcards--imported-wildcard-packs-and-inline-ab-choices) | My wildcards — imported wildcard packs and inline `{a|b}` choices | ACCEPT | WIN, NATIVE, GPU, OWNER | §4.6 |
 | [UX-34](#ux-34--overdrive-the-fastest-setup-for-a-model) | Overdrive: the fastest setup for a model | SLICE + ACCEPT | GPU, OWNER | §4.6 |
+| [UX-35](#ux-35--movie-maker-guided-with-one-button) | Movie Maker: guided, with one button | ACCEPT | GPU, NATIVE, WIN | §4.6 |
 | [L-01](#l-01--library-catalog--pr-38--h3-reference-generation-gate) | Library Catalog / PR #38 — H3 reference generation gate | ACCEPT | GPU | §4.7 |
 | [L-02](#l-02--librarystudio-quality-of-life-pr-37) | Library/Studio quality-of-life (PR #37) | ACCEPT | NATIVE, WIN | §4.7 |
 | [L-03](#l-03--native-model-browser-proposal) | Native model browser proposal | ACCEPT | NATIVE, OWNER | §4.7 |
@@ -1400,6 +1401,14 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 - [ ] **34c Choice of the quant:** the largest of INT8, W6A8, W4A8 of the *same* model that fits the free VRAM; NVFP4 only on cards with hardware for it. Never another model without saying so.
 - [ ] **34e Pictures** from about 3 megapixels up (Flux, Qwen Image 2.1, Krea 2): sparse attention stays off below 12,288 tokens. Each measured before it is offered. Not SDXL or SD 1.5.
 - [ ] **34f Tela as an optional engine:** decide only after 34a, on the same scenes.
+
+#### UX-35 · Movie Maker: guided, with one button
+
+**Type:** ACCEPT · **Needs:** GPU, NATIVE, WIN · Owner request 2026-12-26 ("select what is wanted and it just works, still everything editable"), mockup approved the same day. Landed in 0.4.36 ([evidence](VERIFICATION.md#movie-maker-the-guided-way-ux-35-0436-2026-12-27)); logic in `lib/movieGuide.ts`, layout in `MovieGuide.tsx`.
+
+- [ ] **35a Real run:** a short film from an idea and a music video from a song, each with one press (ask before using the graphics card).
+- [ ] **35b Native clicks** and Windows.
+- [ ] **35c Saving:** the open film is kept by itself, but a file is written only by *Save movie*; decide whether that should happen by itself, too.
 
 ### 4.7 Library and downloads backlog
 

@@ -7,6 +7,7 @@ import { addMedia, addScene, completeItem, newMovie, setBrief, setMix, setMusicF
 import { setMusicOn, setMusicPrompt } from '../../lib/movieMusic';
 import { applyPlan } from '../../lib/movieStory';
 import * as assembleRun from '../../lib/movieAssembleRun';
+import { revealTarget } from '../../lib/search';
 
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
 vi.mock('../../lib/movieAssembleRun', () => ({ realAssembleDeps: vi.fn(), stopAssemblyJob: vi.fn() }));
@@ -456,7 +457,7 @@ it('a backend join that does not make the film falls back to the FFmpeg stitch; 
   expect(q('[data-movie-result-video]')).toBeNull();
   fireEvent.click(q('[data-movie-panel-close]'));
   expect(q('[data-movie-result-video] video').getAttribute('src')).toBe('asset:///out/video/film.mp4');
-  fireEvent.click(q('[data-movie-result-reveal]'));
+  fireEvent.click(q('[data-movie-main="reveal"]'));
   expect(calls('native_media_reveal')).toEqual([{ path: '/out/video/film.mp4' }]);
   fireEvent.click(q('[data-movie-result-open]'));
   expect(q('[data-movie-film]')).toBeTruthy();
@@ -904,12 +905,15 @@ it('the low-effort path: throw media in, have pictures described, and the sugges
     return previous(command, args);
   });
   render(<I18nProvider><MovieMaker root="/env" mediaRoots={{ input: '/in', output: '/out' }} models={[h3] as any} onPrepare={vi.fn()}/></I18nProvider>);
-  // The order of steps is visible; nothing is done yet.
-  expect([...document.querySelectorAll('[data-movie-step]')].map(x => [x.getAttribute('data-movie-step'), x.className])).toEqual([['idea', 'is-next'], ['plan', ''], ['scenes', ''], ['film', '']]);
-  expect(q('[data-movie-next]').textContent).toBe('Next: write your idea in a few words, or add media.');
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  // One step is open, the others are one line each; the button at the bottom says what is missing.
+  const steps = () => [...document.querySelectorAll('[data-movie-step]')].map(x => [x.getAttribute('data-movie-step'), x.className]);
+  await waitFor(() => expect(q('[data-movie-need="planner"]').dataset.state).toBe('ok'));
+  expect(steps()).toEqual([['idea', 'movie-step is-open'], ['plan', 'movie-step is-later'], ['scenes', 'movie-step is-later'], ['film', 'movie-step is-later']]);
+  expect([q('[data-movie-bar-head]').textContent, (q('[data-movie-main]') as HTMLButtonElement).disabled]).toEqual(['Write what your film is about', true]);
   fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna comes home.' } });
-  expect(q('[data-movie-step="idea"]').className).toBe('is-done');
-  expect(q('[data-movie-step="plan"]').className).toBe('is-next');
+  expect(steps()[0]).toEqual(['idea', 'movie-step is-open is-done']); // it stays open while it is being written in
+  expect([q('[data-movie-bar-head]').textContent, q('[data-movie-main]').textContent, (q('[data-movie-main]') as HTMLButtonElement).disabled]).toEqual(['Everything is there.', 'Make the plan', false]);
   // Throw a picture in through Generate's media panel.
   fireEvent.click(q('[data-movie-media-add]'));
   const dialog = await waitFor(() => { const d = document.querySelector('dialog[open]') as HTMLElement; expect(d).toBeTruthy(); return d; });
@@ -985,15 +989,15 @@ it('Make the movie runs every scene one after another, stitches the film, and a 
   expect(q('[data-movie-run-preview]')).toBeNull(); // the running line takes over
   expect(onPrepare.mock.calls[0][0]).toMatchObject({ strategy: 'seg-1', run: true });
   expect(q('[data-movie-run-step]').textContent).toContain('A');
-  // The header says what Movie Maker is working on.
-  expect(q('[data-movie-working]').textContent).toBe('Working: Making A …');
+  // The bar says what Movie Maker is working on, and its button stops it.
+  expect([q('[data-movie-bar-head]').textContent, q('[data-movie-main]').textContent]).toEqual(['Making A …', 'Stop after this step']);
   view.rerender(ui({ n: 1, run: { state: 'succeeded', job: { id: 'j1' }, picture: vid('/out/a.mp4') } }, 1));
   await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(2)); // the next scene starts by itself
   expect(onPrepare.mock.calls[1][0]).toMatchObject({ strategy: 'seg-2', run: true });
   view.rerender(ui({ n: 2, run: { state: 'succeeded', job: { id: 'j2' }, picture: vid('/out/b.mp4') } }, 2));
   await waitFor(() => expect(joins).toEqual([['/out/a.mp4', '/out/b.mp4']])); // then the film
   await waitFor(() => expect(q('[data-movie-note]')?.textContent).toBe('The movie is made.'));
-  expect(q('[data-movie-working]')).toBeNull();
+  expect(q('[data-movie-main]').dataset.movieMain).toBe('reveal');
   expect(q('[data-movie-run-preview-nothing]')).toBeTruthy();
   expect(stateOf('seg-1')).toBe('made');
   // A made scene's own button says it starts right away.
@@ -3087,4 +3091,158 @@ it('scenes take RefMods and dials of the movie or their own, and hand them to Ge
   fireEvent.click(q('[data-movie-scene-dials-reset]'));
   fireEvent.click(q('[data-movie-shot-prepare]'));
   expect(sent.mock.calls.at(-1)![0].dials).toMatchObject([{ dial: 'dials/h3_aura.safetensors' }]);
+});
+
+// --- the guided way ---
+const shownStep = () => document.querySelector('[data-movie-step-open][aria-expanded="true"]')?.getAttribute('data-movie-step-open');
+const mainButton = () => q('[data-movie-main]') as HTMLButtonElement;
+const guided = async (props: Record<string, unknown> = {}) => {
+  llmReply = answer; llmBase = 'http://127.0.0.1:11434'; generated = [];
+  planMock([{ id: 'qwen.gguf', provider: 'local', name: 'qwen' }]);
+  const onPrepare = vi.fn();
+  render(<I18nProvider><MovieMaker root="/env" endpoint="http://backend" models={[h3] as any} onPrepare={onPrepare} {...props}/></I18nProvider>);
+  return onPrepare;
+};
+
+it('asks first what to make, and then only for what that needs', async () => {
+  await guided();
+  expect(q('[data-movie-guide]').hidden).toBe(true);
+  fireEvent.click(q('[data-movie-kind="song"]'));
+  expect([q('[data-movie-kinds]').hidden, q('[data-movie-guide]').hidden, shownStep()]).toEqual([true, false, 'idea']);
+  const open = () => [...document.querySelectorAll('[data-movie-need][data-state="need"]')].map(x => x.getAttribute('data-movie-need'));
+  await waitFor(() => expect(q('[data-movie-need="planner"]').dataset.state).toBe('ok'));
+  expect(open()).toEqual(['song', 'singer']);
+  // The song's own controls come with the song; the music of other films does not belong here.
+  expect([q('[data-movie-only="song"]').hidden, q('[data-movie-only="film"]').hidden]).toEqual([true, true]);
+  // Another kind can still be chosen as long as there are no scenes.
+  fireEvent.click(q('[data-movie-kind-change]'));
+  fireEvent.click(q('[data-movie-kind="media"]'));
+  expect(open()).toEqual(['media', 'story']);
+  // The button of a missing point leads to its control.
+  fireEvent.click(q('[data-movie-need-do="story"]'));
+  expect(document.activeElement).toBe(q('[data-movie-story]'));
+});
+
+it('one press goes from the idea to the plan and waits there; the next one makes the film', async () => {
+  const onPrepare = await guided();
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs.' } });
+  fireEvent.change(q('[data-movie-wanted-seconds]'), { target: { value: '15' } });
+  await waitFor(() => expect(mainButton().disabled).toBe(false));
+  expect(mainButton().textContent).toBe('Make the plan');
+  fireEvent.click(mainButton());
+  expect([shownStep(), mainButton().dataset.movieMain]).toEqual(['plan', 'stop']);
+  await waitFor(() => expect(q('[data-movie-note]')?.textContent).toContain('The plan is ready.'));
+  expect([...document.querySelectorAll('[data-movie-scene-name]')].map(x => x.textContent)).toEqual(['Start', 'Catch']);
+  expect([shownStep(), q('[data-movie-plan-apply]'), onPrepare.mock.calls.length]).toEqual(['plan', null, 0]);
+  expect(q('[data-movie-step="idea"]').className).toContain('is-done');
+  // A finished step opens again on request, and stays open while something is changed in it.
+  fireEvent.click(q('[data-movie-step-open="idea"]'));
+  expect(shownStep()).toBe('idea');
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs far.' } });
+  expect(shownStep()).toBe('idea');
+  expect([mainButton().dataset.movieMain, mainButton().textContent]).toEqual(['run', 'Make the movie']);
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1));
+  expect(onPrepare.mock.calls[0][0]).toMatchObject({ strategy: 'seg-1', run: true });
+});
+
+it('without a stop at the plan, the same press goes on to the first scene', async () => {
+  const running = vi.fn(), onPrepare = await guided({ onRunning: running });
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs.' } });
+  fireEvent.click(q('[data-movie-plan-first]'));
+  await waitFor(() => expect(mainButton().disabled).toBe(false));
+  expect(mainButton().textContent).toBe('Make my film');
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1), { timeout: 4000 });
+  expect(shownStep()).toBe('scenes');
+  // The other wizards were held back all the way, also while the plan was being written.
+  expect(running.mock.calls.map(([x]) => x)).toEqual([false, true]);
+});
+
+it('a plan that would replace scenes of yours is shown first', async () => {
+  const onPrepare = await guided();
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs.' } });
+  fireEvent.click(q('[data-movie-scene-add]')); fireEvent.click(q('[data-movie-scene-add]'));
+  fireEvent.change(inScene('seg-1', '[data-movie-seg-prompt]'), { target: { value: 'My own scene' } });
+  fireEvent.click(q('[data-movie-plan-first]') ?? document.body);
+  await waitFor(() => expect(mainButton().disabled).toBe(false));
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(mainButton().dataset.movieMain).toBe('apply'), { timeout: 4000 });
+  expect(inScene('seg-1', '[data-movie-seg-prompt]')).toHaveProperty('value', 'My own scene');
+  expect(onPrepare).not.toHaveBeenCalled();
+  fireEvent.click(mainButton());
+  expect(inScene('seg-1', '[data-movie-seg-prompt]')).toHaveProperty('value', 'Wide shot, Anna runs');
+});
+
+it('an unusable plan stops the run with the reason, and Stop ends it at once', async () => {
+  await guided();
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs.' } });
+  await waitFor(() => expect(mainButton().disabled).toBe(false));
+  llmReply = 'no plan';
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(q('[data-movie-plan-invalid]')).toBeTruthy());
+  await waitFor(() => expect(q('[data-movie-error]')?.textContent).toContain('could not go on'));
+  const asked = generated.length;
+  await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+  expect(generated).toHaveLength(asked); // not tried in a loop
+  expect(mainButton().dataset.movieMain).toBe('plan');
+  // Pressed again with a planner that answers slowly: Stop, and nothing follows.
+  let release = () => undefined as void;
+  const previous = vi.mocked(invoke).getMockImplementation()!;
+  llmReply = answer;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'native_llm_generate') await new Promise<void>(r => { release = () => r(); });
+    if (command === 'native_llm_cancel') return null;
+    return previous(command, args);
+  });
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(mainButton().dataset.movieMain).toBe('stop'));
+  await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  fireEvent.click(mainButton());
+  await act(async () => { release(); await new Promise(r => setTimeout(r, 50)); });
+  expect(generated.length).toBeLessThanOrEqual(asked + 1);
+  expect(document.querySelectorAll('[data-movie-scene-card]')).toHaveLength(0);
+});
+
+it('a plan in use can still be changed by an instruction', async () => {
+  await guided();
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs.' } });
+  fireEvent.change(q('[data-movie-wanted-seconds]'), { target: { value: '15' } });
+  await waitFor(() => expect(mainButton().disabled).toBe(false));
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(q('[data-movie-revise-used]')).toBeTruthy(), { timeout: 4000 });
+  fireEvent.change(q('[data-movie-revise-text]'), { target: { value: 'A happier end' } });
+  const before = generated.length;
+  fireEvent.click(q('[data-movie-revise-go]'));
+  await waitFor(() => expect(generated.length).toBeGreaterThan(before));
+  expect(generated[before].request.prompt).toContain('A happier end');
+  await waitFor(() => expect(q('[data-movie-outline]')).toBeTruthy());
+  // The scenes in the movie are untouched until the changed plan is used.
+  expect(document.querySelectorAll('[data-movie-scene-card]')).toHaveLength(2);
+});
+
+it('a failed scene is offered again, and one that is not liked is made on its own', async () => {
+  let m = applyPlan(setBrief(newMovie('movie-again', 'Film'), { story: 's' }), { lore: 'L', segments: [{ title: 'A', prompt: 'a', seconds: 5, continuous: false, dialogue: [] }, { title: 'B', prompt: 'b', seconds: 4, continuous: false, dialogue: [] }] });
+  m = { ...m, items: m.items.map(i => i.id === 'seg-1' ? { ...i, state: 'failed' as const } : i) };
+  localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie: m, dirty: true }));
+  const onPrepare = await guided();
+  expect([shownStep(), mainButton().textContent, q('[data-movie-bar-head]').textContent]).toEqual(['scenes', 'Try again', 'A scene could not be made.']);
+  fireEvent.click(mainButton());
+  await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1));
+  expect(onPrepare.mock.calls[0][0]).toMatchObject({ strategy: 'seg-1', run: true });
+});
+
+it('the app search opens the way to a control behind the first question, in a closed step or folded away', async () => {
+  await guided();
+  Element.prototype.scrollIntoView = vi.fn();
+  expect(q('[data-movie-guide]').hidden).toBe(true);
+  expect(revealTarget('[data-movie-render-cfg]').state).toBe('revealed');
+  expect([q('[data-movie-guide]').hidden, shownStep(), (q('[data-movie-customise]') as HTMLDetailsElement).open]).toEqual([false, 'idea', true]);
+  revealTarget('[data-movie-plan-run]');
+  expect([shownStep(), (q('[data-movie-by-hand]') as HTMLDetailsElement).open]).toEqual(['plan', true]);
 });

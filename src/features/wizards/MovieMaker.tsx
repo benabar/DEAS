@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { useI18n } from '../../i18n/I18nProvider';
 import { LORA_STRENGTH, SCENE_FAMILIES, sceneDials, setFileSeconds, setMovieDials, setMovieRefmods, setSceneDials, followMusic, type MixMode, type MusicMade, musicPerScene, songMode, sceneFamily, setMovieModel, isSceneFamily, MIX_LIMITS, SAMPLING_LIMITS, manifestProblem, setRender, setShotSampling, roleOf, assignMedia, dropMedia, scenesUsing, setTransition, type MediaRole, addMedia, addScene, removeMedia, setMediaNote, markResultsMissing, removeScene, setWanted, setRemake, musicOn, bulkMedia, type MediaBulk, WANTED_LIMITS, moveScene, moveMedia, setEverywhere, sceneGroup, scenesSeconds, setMix, setMusicFile, setSceneInputs, setSceneSeconds, setShotLoras, setShotModel, reviseItem, newMovie, setBrief, setItemTitle, setLocked, editItem, type MovieItem, type MovieManifest, type SceneOrder } from '../../lib/movieManifest';
-import { cancelLlm, llmCancelled, type LlmModel } from '../../lib/llm';
+import { cancelLlm, llmCancelled, llmSetupEvent, type LlmModel } from '../../lib/llm';
 import { applyMusic, applyPlan, inputsLine, actualSeconds, withoutPlanPlacements, planWithPaths, type ApplyOptions, musicDiff, planDiff, promptLimit, segmentLimits, type MusicCheck, type PlanCheck, type PlanMode, type StoryPlan } from '../../lib/movieStory';
 import { listPlannerModels, logMovieNotice, musicBudget, musicPayload, outlineBudget, plannerDestination, plannerPayload, requestMusic, requestOutline, requestOutlineMusic, requestReview, requestRevision, requestScene } from '../../lib/movieStoryRun';
 import { REWRITE_REASONS, fingerprint, placedBasis, sceneBasis, staleScenes, type SceneBasis } from '../../lib/movieOutlineRewrite';
@@ -20,7 +20,7 @@ import { aceLanguages } from '../../lib/musicIntent';
 import { forgetPref, isString, rawPref, readPref, usePref, writePref } from '../../lib/preferences';
 import { cancelForge, forgeError, forgeModels, nativeForgeCancel, type ForgeModels } from '../../lib/forge';
 import { forgeMusic, musicWriterApplies } from '../../lib/movieMusicForge';
-import { addSongScene, fitSong, plainLines, removeSongScene, setSongSceneSeconds, singsIn, songSpan, sungIn } from '../../lib/movieSong';
+import { addSongScene, fitSong, parseTimed, plainLines, removeSongScene, setSongSceneSeconds, singsIn, songSpan, sungIn } from '../../lib/movieSong';
 import { chainPlan, firstTakeFrames } from '../../lib/movieChains';
 import { dialTimeline } from '../../lib/dialCurve';
 import { componentFiles, type ComponentFamily } from '../../lib/modelComponents';
@@ -47,9 +47,11 @@ import { previewMovieRun } from '../../lib/movieRunPreview';
 import { MovieOutlineEditor } from './MovieOutlineEditor';
 import { MovieOutlineProposal } from './MovieOutlineProposal';
 import { MovieGoneMedia, MoviePlanPreview } from './MoviePlanPreview';
+import { MovieBar, MovieKinds, MovieNeeds, MovieStep, type MovieMain } from './MovieGuide';
+import { GUIDE_STEPS, MOVIE_KINDS, guideNeeds, guideStage, movieKind, nextGuideAction, planReady, type GuideNeed, type GuidePlan, type GuideRun, type GuideStep, type MovieKind, type NeedKey } from '../../lib/movieGuide';
 import '../downloads/installedGallery.css';
 import builtinFamilies from '../../families/builtin.json' with { type: 'json' };
-import { modelsForFamilies, type WizardHandoff, type WizardModel, type WizardRun } from '../../lib/wizards';
+import { findInLibrary, modelsForFamilies, type WizardHandoff, type WizardModel, type WizardRun } from '../../lib/wizards';
 import { checkMovie, listMovies, newMovieId, openMovie, keepUnreadableDraft, saveMovie, type MovieCheck, type MovieList } from '../../lib/movies';
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -75,6 +77,10 @@ type MusicPart = Pick<StoryPlan, 'music' | 'musicLyrics' | 'musicBpm'>;
  */
 interface PlanJob { order?: SceneOrder; revision?: OutlineRevision & { instruction: string }; basis?: (SceneBasis | null)[]; musicBasis?: string; musicErrors?: string[]; movieId: string; mode: PlanMode; rePlaceMine?: boolean; outline: Outline; warnings: string[]; approved: boolean; written: (WrittenScene | null)[]; failed: { n: number; error: string }[]; reviewed?: boolean; fixes?: { scene: number; problem: string; fixed: boolean }[]; music?: MusicPart; musicDone: boolean }
 const JOB_KEY = 'wizards.movie.planJob';
+const LAST_PLAN_KEY = 'wizards.movie.lastPlan';
+/** What the open movie is going to be, as chosen on the first screen (`lib/movieGuide.ts`). */
+const KIND_KEY = 'wizards.movie.kind';
+const isKind = (v: unknown): v is { id: string; kind: MovieKind } => { const x = v as { id: string; kind: MovieKind }; return !!x && typeof x.id === 'string' && MOVIE_KINDS.includes(x.kind); };
 const isJob = (v: unknown): v is PlanJob => { const j = v as PlanJob; return !!j && typeof j === 'object' && typeof j.movieId === 'string' && (j.mode === 'suggest' || j.mode === 'write') && !!j.outline?.plan && Array.isArray(j.outline.plan.segments) && Array.isArray(j.outline.cast) && Array.isArray(j.written) && j.written.length === j.outline.plan.segments.length && (j.basis === undefined || Array.isArray(j.basis) && j.basis.length === j.written.length) && Array.isArray(j.failed) && typeof j.approved === 'boolean'
   && (j.order === undefined || Array.isArray(j.order?.lands) && j.order.lands.length === j.written.length && Array.isArray(j.order.dropped))
   && (j.revision === undefined || Array.isArray(j.revision?.outline?.plan?.segments) && Array.isArray(j.revision.outline.cast) && Array.isArray(j.revision.from) && j.revision.from.length === j.revision.outline.plan.segments.length && Array.isArray(j.revision.warnings)); };
@@ -195,6 +201,9 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   const [job, setJobState] = useState<PlanJob | null>(() => { const j = readPref<PlanJob | null>(JOB_KEY, null, isJob); return j && restored.current && j.movieId === restored.current.movie.id ? jobWithPaths(j, restored.current.movie) : null; });
   const jobRef = useRef(job); jobRef.current = job;
   const setJob = (next: PlanJob | null) => { jobRef.current = next; setJobState(next); if (next) writePref(JOB_KEY, next); else forgetPref(JOB_KEY); };
+  // The last finished plan's outline and scene texts, so that the plan can still be changed by an instruction after it was used.
+  const [lastPlan, setLastPlan] = useState<PlanJob | null>(() => { const j = readPref<PlanJob | null>(LAST_PLAN_KEY, null, isJob); return j && restored.current && j.movieId === restored.current.movie.id ? j : null; });
+  const keepPlan = (j: PlanJob) => { const { order: _o, revision: _r, ...plan } = j; setLastPlan(plan); writePref(LAST_PLAN_KEY, plan); };
   const [writing, setWriting] = useState<{ kind: 'scene' | 'review' | 'fix' | 'music' | 'forge'; n: number; total: number; title: string } | null>(null);
   const stopWriting = useRef(false);
   // *Stop after this scene* was pressed: the button now offers to end the request at once.
@@ -644,7 +653,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         if (forged === null || !settled()) return;
         res.warnings.push(...forged);
       }
-      if (res.plan) { setContinuity(cur.fixes ?? null); setCheckOpts(jobOpts(cur)); setCheck({ ...res, warnings: [...cur.warnings, ...cur.musicErrors ?? [], ...res.warnings] }); setPlanMode(cur.mode); setJob(null); }
+      if (res.plan) { setContinuity(cur.fixes ?? null); setCheckOpts(jobOpts(cur)); setCheck({ ...res, warnings: [...cur.warnings, ...cur.musicErrors ?? [], ...res.warnings] }); setPlanMode(cur.mode); keepPlan(cur); setJob(null); }
       else setCheck(res);
     } finally { if (draftRef.current === startDraft) setWriting(null); }
   };
@@ -898,7 +907,9 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   // --- Make the movie: one step after the other until the film (and its music) is done; Stop ends admission of the next wizard stage.
   const [autoRun, setAutoRun] = useState(false);
   const autoRunRef = useRef(false);
-  useEffect(() => { onRunning?.(autoRun); }, [autoRun, onRunning]);
+  const [guide, setGuide] = useState<GuideRun | null>(null);
+  const underWay = autoRun || !!guide;
+  useEffect(() => { onRunning?.(underWay); }, [underWay, onRunning]);
   const [restitch, setRestitch] = useState(false);
   const lastStep = useRef('');
   const busy = making || !!joining || mixing || !!forging;
@@ -953,7 +964,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     setPlanning(false); setWritingMusic(false); setDescribing(false); revisionRun.current += 1; setRevising(false); setInstruction('');
     stopWriting.current = true; stopForge(); cancelPlanner(); setWriting(null); setJob(null); setSceneProposal(null); setRewriting('');
     setAsk(null); setCheck(null); setMusicCheck(null); setMusicReplace(false); setRewriteMade(false);
-    setCutOff(null); setRefused([]); setInputsOpen(''); setPanel(null); setMediaSel([]); setBulkNote('');
+    setGuide(null); setOpened(null); setLastPlan(null); setCutOff(null); setRefused([]); setInputsOpen(''); setPanel(null); setMediaSel([]); setBulkNote('');
   };
   const isSceneRunning = (id: string) =>
     making && currentShotState?.id === id && (currentShotState.state === 'queued' || currentShotState.state === 'running')
@@ -965,10 +976,10 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   // Pictures are described by the chosen model through Media Analysis' describe path (only the text is kept) — all of them, or one from
   // its panel. A note that is already there is replaced only after a warning, so another model can be tried for other results; a model
   // on another machine only gets the pictures after the same confirmation as the plan.
-  const describeAll = async (only?: string) => {
+  const describeAll = async (only?: string, missing = false) => {
     if (!root || !llmModel || describing) return;
     const startDraft = draftRef.current;
-    const todo = (movieRef.current.media ?? []).filter(x => x.media !== 'audio' && (!only || x.path === only));
+    const todo = (movieRef.current.media ?? []).filter(x => x.media !== 'audio' && (!only || x.path === only) && !(missing && x.note?.trim()));
     if (!todo.length) return;
     const noted = todo.filter(x => x.note?.trim()).length;
     if (noted && !window.confirm(only ? t('wizards.movie.media.overwriteOne') : t('wizards.movie.media.overwriteConfirm', { count: String(noted), total: String(todo.length) }))) return;
@@ -1015,13 +1026,6 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     } catch (e) { if (req === openSeq.current) setError(e instanceof Error ? e.message : String(e)); }
   };
   const fresh = () => { if (isStageBusy()) return; if (unsaved() && !window.confirm(t('wizards.movie.discard'))) return; openSeq.current += 1; resetDraftRunState(); updateMovie(newMovie(newMovieId(), ''), false, true); setGone(null); setError(''); setNote(''); forgetPref(DRAFT_KEY); };
-  // Steps in the order a movie is made; each step says when it is done, so the next thing to do is visible.
-  const steps = [
-    { n: 1, key: 'idea', done: !!brief.text.trim() || !!movie.media?.length },
-    { n: 2, key: 'plan', done: !!story || segments.some(g => g.text.trim()) },
-    { n: 3, key: 'scenes', done: !!segments.length && segments.every(g => g.state === 'done') },
-    { n: 4, key: 'film', done: final?.state === 'done' },
-  ];
   // Every scene is made with LTX (an empty movie: every scene will be), so its media are frames, not references.
   const allLtx = segments.length ? segments.every(g => familyOf(g)) : !!movie.render?.family;
   const pickMovieModel = (name: string) => {
@@ -1033,8 +1037,6 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     if (losing && !window.confirm(t('wizards.movie.shot.modelDropInputs', { count: String(losing) }))) return;
     change(m => setMovieModel(m, x.name, family, videoModel?.name ?? m.render?.model));
   };
-  // The one thing to do next: the first step that is not done.
-  const nextKey = steps.find(s => !s.done)?.key;
   const panelScene = panel?.kind === 'scene' ? segments.find(i => i.id === panel.id) : undefined;
   const panelMedia = panel?.kind === 'media' ? movie.media?.find(x => x.path === panel.path) : undefined;
   const poolScenes = segments.map((g, n) => ({ id: g.id, name: g.title.trim() || t('wizards.movie.scene.untitled', { n: String(n + 1) }) }));
@@ -1088,57 +1090,158 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     try { const r = assignMedia(movieRef.current, path, scenes, role, label, director); updateMovie(r.movie, true); setRefused(r.refused); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
-  return <div className="forge-card wizards-form movie-maker" data-wizard-form="movie">
-    <div className="forge-card-head movie-head">
-      <h3 className="forge-card-title">{t('wizards.movie.name')}</h3>
-      <div className="movie-button-group" role="group" aria-label={t('wizards.movie.file')}>
-        <button type="button" className="forge-ghost" data-movie-new disabled={busy} onClick={fresh}>{t('wizards.movie.new')}</button>
-        <button type="button" className="action-button" data-movie-save disabled={!native || !dirty} onClick={() => void save()}>{t('wizards.movie.save')}</button>
-      </div>
-      {dirty && <span className="forge-note" data-movie-dirty>{t('wizards.movie.unsaved')}</span>}
-      {working && <span className="movie-working" role="status" data-movie-working><span className="movie-working-dot" aria-hidden="true"/>{t('wizards.movie.working', { what: working })}</span>}
-    </div>
-    <ol className="movie-steps" data-movie-steps>{steps.map(s => <li key={s.key} className={s.done ? 'is-done' : s.key === nextKey ? 'is-next' : ''} data-movie-step={s.key} aria-current={s.key === nextKey ? 'step' : undefined}><span className="movie-step-n">{s.done ? '✓' : s.n}</span>{t(`wizards.movie.steps.${s.key}`)}</li>)}</ol>
-    <p className="forge-note movie-next" data-movie-next>{t(`wizards.movie.next.${nextKey ?? 'done'}`)}</p>
-    <details className="movie-help" data-movie-help>
-      <summary className="forge-note">{t('wizards.movie.help.title')}</summary>
-      <ol className="forge-note"><li>{t('wizards.movie.help.one')}</li><li>{t('wizards.movie.help.two')}</li><li>{t('wizards.movie.help.three')}</li></ol>
-    </details>
-    <section className="wizards-step movie-section" data-movie-section="idea">
-      <h4 className="movie-section-title"><span className="movie-step-n">{steps[0].n}</span> {t('wizards.movie.steps.idea')}</h4>
-      <p className="forge-note" data-movie-notice>{t('wizards.movie.ideaHint')}</p>
-      <div className="wizards-fields movie-idea-head">
-        <label className="forge-field"><span>{t('wizards.movie.movieTitle')}</span>
-          <input type="text" data-movie-title value={movie.title} maxLength={120} onChange={e => change(m => setBrief(m, { title: e.target.value }))}/></label>
-        <label className="forge-field"><span>{t('wizards.movie.aspect')}</span>
-          <AspectPicker data-movie-aspect value={movie.aspect} omit={['custom']} onChange={a => change(m => setBrief(m, { aspect: a }))}/></label>
-        <>
-          <label className="forge-field"><span>{t('studio.run.resolution.title')}</span>
-            <select data-movie-render-resolution value={render.resolution} onChange={e => change(m => setRender(m, { resolution: e.target.value }))}>
-              {MOVIE_RESOLUTIONS.map(r => <option key={r} value={r}>{resolutionLabel(r, t)}</option>)}
-            </select></label>
-          <label className="forge-field movie-num"><span>{t('studio.run.steps')}</span>
-            <input type="number" data-movie-render-steps min={SAMPLING_LIMITS.steps[0]} max={SAMPLING_LIMITS.steps[1]} step={1} value={movieSampling?.steps ?? ''}
-              onChange={e => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) change(m => setRender(m, { steps: v })); }}/></label>
-          <label className="forge-field movie-num"><span>{t('studio.run.cfg')}</span>
-            <input type="number" data-movie-render-cfg min={SAMPLING_LIMITS.cfg[0]} max={SAMPLING_LIMITS.cfg[1]} step={0.1} value={movieSampling?.cfg ?? ''}
-              onChange={e => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) change(m => setRender(m, { cfg: v })); }}/></label>
-          <label className="forge-field"><span>{t('studio.run.opt.speed')}</span>
-            <select data-movie-render-speed value={render.speed ?? (speedOf(undefined, defaultFamily) || 'normal')} title={t('studio.speed.help')} onChange={e => change(m => setRender(m, { speed: e.target.value as 'normal' | Speed }))}>
-              <option value="normal">{t('studio.speed.off')}</option>{speeds.filter(s => !allLtx || s === 'fast').map(s => <option key={s} value={s}>{t(`studio.speed.${s}`)}</option>)}
-            </select></label>
-          {(render.steps !== undefined || render.cfg !== undefined) && <button type="button" className="forge-ghost movie-render-reset" data-movie-render-reset title={t('wizards.movie.render.resetHint')} aria-label={t('wizards.movie.render.resetHint')}
-            onClick={() => change(m => setRender(m, { steps: undefined, cfg: undefined }))}>{t('wizards.movie.render.reset')}</button>}
-        </>
-      </div>
-      <p className="forge-note" data-movie-render-note>{t('wizards.movie.render.movieNote', {
-          size: movie.aspect === 'auto' ? t('wizards.movie.render.autoSize') : fixedSize ? `${fixedSize.width}×${fixedSize.height}` : '—',
-          steps: String(movieSampling?.steps ?? '—'), cfg: String(movieSampling?.cfg ?? '—'), sampler: `${movieSampling?.sampler ?? '—'} / ${movieSampling?.scheduler ?? '—'}`,
-          model: videoModel?.name ?? t('wizards.movie.render.noModel'),
-        }) + (render.steps === undefined && render.cfg === undefined ? ` ${t(variant ? 'wizards.movie.render.variantStart' : 'wizards.movie.render.familyStart', { variant: variant?.id ?? '' })}` : '')}</p>
-      {movie.aspect === 'auto' && <p className="forge-note" data-movie-aspect-auto>{t('wizards.movie.aspectAuto')}</p>}
-      <label className="forge-field"><span>{t('wizards.movie.story')}</span>
-        <textarea data-movie-story rows={4} maxLength={20000} value={brief.text} placeholder={t('wizards.movie.storyPlaceholder')} onChange={e => change(m => editItem(m, 'brief', e.target.value))}/></label>
+  // --- The guided way (UX-35): one open step, one button that does the next thing, and a run that goes from the idea to the plan or the film.
+  const [choice, setChoice] = useState<{ id: string; kind: MovieKind } | null>(() => readPref(KIND_KEY, null, isKind));
+  const [choosing, setChoosing] = useState(false);
+  const pickKind = (k: MovieKind) => { const next = { id: movieRef.current.id, kind: k }; setChoice(next); writePref(KIND_KEY, next); setChoosing(false); setOpened(null); };
+  const known = movieKind(movie, choice?.id === movie.id ? choice.kind : undefined);
+  /** The kind the controls are laid out for; `asked` = the first screen is shown instead of them. */
+  const kind = known ?? 'film', asked = choosing || !known;
+  const [reader, setReader] = useState<boolean | undefined>();
+  const [songRun, setSongRun] = useState(0);
+  const songDone = useRef<(() => void) | null>(null);
+  const [planFirst, setPlanFirst] = usePref<boolean>('wizards.movie.planFirst', true, (v): v is boolean => typeof v === 'boolean');
+  const needs = guideNeeds(movie, kind, { videoModel: models ? !!videoModel : native ? undefined : false, planner: llm ? !!llmModel : undefined, forge: forgeBlocked, reader: native ? reader : false });
+  const plan: GuidePlan = {
+    ...(job ? { job: { failed: job.failed.length, written: job.written.filter(Boolean).length, waits: !!job.revision || outlineGaps(job.outline).length > 0 } } : {}),
+    ...(check ? { check: check.plan ? 'plan' as const : 'unusable' as const } : {}),
+  };
+  const thinking = planning || revising || !!writing || writingMusic || describing;
+  const guideBusy = busy || autoRun || thinking || !!ask;
+  const filmReady = step.kind === 'done' && !!finalClip;
+  const stage = guideStage(movie, { making: busy || autoRun, planning: thinking && !writingMusic && !(describing && !guide) || !!guide || !!ask, plan: check && !check.plan && !guide ? { ...plan, check: undefined } : plan, film: !!finalClip });
+  // A step the user opened stays open until the movie moves on to another one.
+  const [opened, setOpened] = useState<{ step: GuideStep; at: GuideStep } | null>(null);
+  const shown = opened?.at === stage ? opened.step : stage;
+  const openStep = (s: GuideStep) => setOpened(s === stage ? null : { step: s, at: stage });
+  const maker = useRef<HTMLDivElement>(null);
+  const seen = useRef<GuideStep>('idea');
+  useEffect(() => { if (seen.current === shown) return; seen.current = shown; maker.current?.querySelector(`[data-movie-step="${shown}"]`)?.scrollIntoView?.({ block: 'start' }); }, [shown]);
+  /** Opens what a control is folded into and brings it into view. */
+  const goTo = (sel: string, press = false) => {
+    const el = maker.current?.querySelector<HTMLElement>(sel);
+    if (!el) return;
+    for (let x = el.parentElement; x; x = x.parentElement) if (x instanceof HTMLDetailsElement) x.open = true;
+    el.scrollIntoView?.({ block: 'center' });
+    if (press) el.click(); else el.focus();
+  };
+  // The app's search shows a control that sits in a closed step or in another kind's part.
+  useEffect(() => {
+    const show = (e: Event) => {
+      const el = maker.current?.querySelector((e as CustomEvent<string>).detail);
+      if (!el) return;
+      const only = el.closest<HTMLElement>('[data-movie-only]')?.dataset.movieOnly, body = el.closest<HTMLElement>('[data-movie-step-body]')?.dataset.movieStepBody as GuideStep | undefined;
+      if (asked || (only && only !== kind)) pickKind(only === 'song' ? 'song' : 'film');
+      if (body) openStep(body);
+    };
+    window.addEventListener('deas:reveal-movie', show);
+    return () => window.removeEventListener('deas:reveal-movie', show);
+  });
+  const applyCheck = () => { if (!check?.plan) return; const plan = check.plan!; change(m => applyPlan(m, plan, { rewriteMade, ...checkOpts })); logMovieNotice('plan-applied'); setCheck(null); setRewriteMade(false); setNote(t('wizards.movie.plan.applied')); };
+  const startGuide = (goal: GuideRun['goal']) => { setError(''); setNote(''); setOpened(null); setGuide({ goal, done: {} }); };
+  const guidePending = useRef(false);
+  const [guideTick, setGuideTick] = useState(0);
+  useEffect(() => {
+    if (!guide || guidePending.current || guideBusy) return;
+    const a = nextGuideAction(movie, guide, { kind, plan, step, describe: native && !!root && !!llmModel && (movie.media ?? []).some(x => x.media !== 'audio' && !x.note?.trim()) });
+    if (a === 'ready' || a === 'ask' || a === 'stuck') {
+      setGuide(null);
+      if (a === 'ready') setNote(t('wizards.movie.guide.planReady'));
+      if (a === 'stuck') { setError(e => e || t('wizards.movie.guide.stuck')); if (!planReady(movie) && !job && !check) setOpened({ step: 'idea', at: guideStage(movie, { making: false, planning: false, plan: {}, film: !!finalClip }) }); }
+      return;
+    }
+    const startDraft = draftRef.current;
+    guidePending.current = true;
+    setGuide({ ...guide, done: { ...guide.done, [a]: (guide.done[a] ?? 0) + 1 } });
+    const act = async () => {
+      if (a === 'describe') await describeAll(undefined, true);
+      else if (a === 'song') await new Promise<void>(done => { songDone.current = done; setSongRun(n => n + 1); });
+      else if (a === 'plan') { if (planBlocked) setError(planBlocked); else await begin(songMode(movie) || segments.length ? 'write' : 'suggest'); }
+      else if (a === 'write') await writeScenes();
+      else if (a === 'apply') applyCheck();
+      else if (a === 'retry') { if (step.kind === 'blocked' && step.id) { if (segments.some(g => g.id === step.id)) await makeNow(step.id, true); else makeMusic(true); } }
+      else if (busyReason) { setError(busyReason); setGuide(null); }
+      else { setGuide(null); startRun(); }
+    };
+    void act().finally(() => { guidePending.current = false; if (draftRef.current === startDraft) setGuideTick(n => n + 1); });
+  }, [guide, guideBusy, guideTick, job, check, movie]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Stops what runs: the planner at once, scenes being made after the one under way. */
+  const stopAll = () => {
+    setGuide(null); setAsk(null);
+    if (autoRun) stopRun(); else if (joining) stopJoin(); else if (forging) stopForge();
+    if (revising) cancelRevision();
+    if (planning || writing || writingMusic) { stopWriting.current = true; setStopping(true); cancelPlanner(); stopForge(); }
+  };
+  /** *Tell DEAS what to change* on a plan that is already in use: its outline opens again with the change as a proposal. */
+  const canRevise = !job && !check && !guideBusy && !!lastPlan && lastPlan.movieId === movie.id && lastPlan.written.length === segments.length && !!llmModel;
+  const reviseUsed = () => { if (!lastPlan || !instruction.trim()) return; setOpened(null); setJob(lastPlan); void reviseOutline(); };
+  const count = segments.length, madeCount = segments.filter(g => g.state === 'done' && !g.remake).length;
+  const writingText = writing && (writing.kind === 'forge' ? t('wizards.movie.forge.writing', { n: String(writing.n), total: String(writing.total), title: writing.title })
+    : writing.kind === 'review' ? t('wizards.movie.plan.checkingContinuity', { n: String(writing.n), total: String(writing.total) })
+    : writing.kind === 'fix' ? t('wizards.movie.plan.fixingScene', { n: String(writing.n), title: writing.title })
+    : t('wizards.movie.plan.writingScene', { n: String(writing.n), total: String(writing.total), title: writing.title }));
+  const missing = needs.find(x => x.state === 'need') ?? needs.find(x => x.state === 'wait');
+  const needText = (key: NeedKey, state: GuideNeed['state']) => {
+    const file = music?.file && fileName(music.file);
+    if (state === 'ok') switch (key) {
+      case 'song': return file ?? '';
+      case 'lyrics': return parseTimed(music?.timed).length ? t('wizards.movie.guide.need.lyrics.ok', { lines: String(parseTimed(music?.timed).length) }) : t('wizards.movie.guide.need.lyrics.auto');
+      case 'media': case 'singer': return movie.media?.length ? t('wizards.movie.guide.need.media.ok', { count: String(movie.media.length), names: movie.media.slice(0, 3).map(x => fileName(x.path)).join(', ') }) : t('wizards.movie.guide.need.media.placed');
+      case 'video': return t('wizards.movie.guide.need.video.ok', { name: videoModel?.name ?? '' });
+      case 'planner': return t('wizards.movie.guide.need.planner.ok', { name: llmModel?.name ?? '' });
+    }
+    return t(`wizards.movie.guide.need.${key}.${state === 'wait' ? 'wait' : state === 'ok' ? 'ok' : state}`);
+  };
+  const needAction = (key: NeedKey, state: GuideNeed['state']) => {
+    const change = t('wizards.movie.guide.change'), add = t('wizards.movie.guide.add');
+    switch (key) {
+      case 'story': return state === 'ok' ? undefined : { label: t('wizards.movie.guide.write'), run: () => goTo('[data-movie-story]') };
+      case 'song': return { label: state === 'ok' ? change : t('wizards.movie.guide.choose'), run: () => void chooseMusic() };
+      case 'lyrics': return { label: t('wizards.movie.guide.show'), run: () => goTo('[data-movie-song-lyrics]') };
+      case 'singer': case 'media': return { label: state === 'ok' ? change : add, run: () => goTo('[data-movie-media-add]', true) };
+      case 'video': return state === 'need' ? { label: t('wizards.movie.guide.find'), run: () => findInLibrary('MiniMax H3') } : state === 'ok' && h3Models.length + ltxModels.length > 1 ? { label: change, run: () => goTo('[data-movie-shot-model]') } : undefined;
+      case 'planner': return state === 'wait' ? undefined : state === 'ok' ? { label: change, run: () => goTo('[data-movie-llm]') } : { label: t('wizards.movie.guide.setUp'), run: () => window.dispatchEvent(new Event(llmSetupEvent)) };
+      case 'forge': return undefined;
+    }
+  };
+  const main: MovieMain = (() => {
+    const stop = { id: 'stop', label: t(autoRun ? 'wizards.movie.run.stop' : 'wizards.movie.guide.stop'), run: stopAll, running: autoRun };
+    const progress = busy || autoRun ? count ? { done: madeCount, total: count } : undefined : writing ? { done: writing.n - 1, total: writing.total } : undefined;
+    if (ask) return { id: 'wait', label: t('wizards.movie.guide.continue'), disabled: true, head: t('wizards.movie.plan.remoteTitle'), warn: true };
+    if (guide || autoRun || thinking || busy) {
+      const head = writingText || working || t('wizards.movie.guide.working');
+      // One scene made on its own, a mix or a description has no stop of its own here (Generate and Monitoring do).
+      return guide || autoRun || planning || revising || writing || writingMusic || joining || forging ? { ...stop, head, progress, ...(autoRun ? { note: t('wizards.movie.guide.made', { done: String(madeCount), count: String(count) }) } : {}) }
+        : { id: 'wait', label: t('wizards.movie.guide.wait'), disabled: true, head, progress };
+    }
+    if (check?.plan) { const held = !!checkOpts.order && (busy || autoRun); return { id: 'apply', label: t('wizards.movie.guide.use'), run: applyCheck, disabled: held, head: t('wizards.movie.guide.checkHead'), note: t('wizards.movie.guide.checkNote') }; }
+    if (job?.revision) return { id: 'wait', label: t('wizards.movie.guide.continue'), disabled: true, head: t('wizards.movie.guide.revisionHead'), warn: true };
+    if (job) { const gaps = outlineGaps(job.outline); return gaps.length ? { id: 'wait', label: t('wizards.movie.guide.continue'), disabled: true, head: t('wizards.movie.plan.outlineGaps', { scenes: gaps.join(', ') }), warn: true }
+      : { id: 'continue', label: t('wizards.movie.guide.continue'), run: () => startGuide('plan'), disabled: !llmModel, head: t('wizards.movie.guide.outlineHead'), note: t('wizards.movie.plan.outlineProgress', { done: String(job.written.filter(Boolean).length), total: String(job.written.length) }) }; }
+    if (filmReady && !toMake) return { id: 'reveal', label: t('wizards.movie.result.reveal'), title: t('wizards.movie.result.revealHint'), disabled: !native, head: t('wizards.movie.guide.filmHead'), note: t('wizards.movie.guide.filmNote'), run: () => { void invoke('native_media_reveal', { path: finalClip }).catch(e => setError(String(e))); } };
+    if (planReady(movie)) {
+      const off = !native || !onPrepare ? t('wizards.movie.plan.native') : busyReason || (!videoModel ? needText('video', models ? 'need' : 'wait') : ''), failed = step.kind === 'blocked' && step.why === 'failed' && !!step.id;
+      return { id: 'run', label: failed ? t('wizards.movie.guide.again') : toMake && toMake < count ? t('wizards.movie.run.startCount', { count: String(toMake) }) : t('wizards.movie.run.start'), run: failed ? () => startGuide('film') : startRun, disabled: !!off, title: off || undefined, warn: !!off || failed,
+        head: off || t(failed ? 'wizards.movie.guide.failedHead' : madeCount ? 'wizards.movie.guide.goOnHead' : 'wizards.movie.guide.readyHead'), note: t(madeCount ? 'wizards.movie.guide.made' : 'wizards.movie.guide.size', { done: String(madeCount), count: String(count), seconds: String(scenesSeconds(movie)) }) };
+    }
+    // The words of a song that is still to be read are no reason to stop here.
+    const unread = kind === 'song' && !songMode(movie) && !brief.text.trim() && !!reader;
+    const why = missing ? needText(missing.key, missing.state) : unread ? '' : planBlocked || (!planFirst && busyReason) || '';
+    return { id: 'plan', label: t(planFirst ? 'wizards.movie.guide.make.plan' : 'wizards.movie.guide.make.film'), run: () => startGuide(planFirst ? 'plan' : 'film'), disabled: !!why, title: why || undefined, warn: !!why, head: why || t('wizards.movie.guide.allThere'), note: t(planFirst ? 'wizards.movie.guide.planNote' : 'wizards.movie.guide.straightNote') };
+  })();
+  const media = movie.media?.length ?? 0;
+  const summary: Record<GuideStep, string> = {
+    idea: shown === 'idea' ? t(`wizards.movie.guide.sum.${kind}`) : [kind === 'song' && music?.file ? fileName(music.file) : '', brief.text.trim().replace(/\s+/g, ' ').slice(0, 70), media ? t('wizards.movie.guide.sum.media.count', { count: String(media) }) : '', movie.aspect].filter(Boolean).join(' · '),
+    plan: count ? t('wizards.movie.guide.size', { count: String(count), seconds: String(scenesSeconds(movie)) }) : t('wizards.movie.guide.sum.plan'),
+    scenes: count ? t('wizards.movie.guide.made', { done: String(madeCount), count: String(count) }) : t('wizards.movie.guide.sum.scenes'),
+    film: t(finalClip ? 'wizards.movie.guide.sum.filmReady' : 'wizards.movie.guide.sum.filmWait'),
+  };
+  const stepDone: Record<GuideStep, boolean> = { idea: !needs.some(x => x.state === 'need' || x.state === 'wait') || (!!count && madeCount === count), plan: planReady(movie) && !job && !check?.plan, scenes: !!count && madeCount === count, film: filmReady };
+  const step1 = {
+    story: <div key="story">      <label className="forge-field"><span>{t('wizards.movie.story')}</span>
+        <textarea data-movie-story rows={4} maxLength={20000} value={brief.text} placeholder={t('wizards.movie.storyPlaceholder')} onChange={e => change(m => editItem(m, 'brief', e.target.value))}/></label></div>,
+    // Empty, its *Add* is the one in the checklist.
+    pool: <div key="pool" className={movie.media?.length ? undefined : 'movie-pool-empty'}>
       <MovieMediaPool media={movie.media ?? []} scenes={poolScenes} usedIn={path => scenesUsing(movie, path)} roleOf={path => roleOf(movie, path)} planPlaced={path => movie.media?.find(x => x.path === path)?.placedBy === 'plan'} roots={mediaRoots} toSrc={convertFileSrc} describing={describing}
         open={panel?.kind === 'media' ? panel.path : undefined} onOpen={path => { setRefused([]); setPanel({ kind: 'media', path }); }}
         onAdd={items => change(m => addMedia(m, items))} onRemove={path => { change(m => dropMedia(m, path)); if (panel?.kind === 'media' && panel.path === path) setPanel(null); }}
@@ -1146,16 +1249,12 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         onMove={(path, to) => change(m => moveMedia(m, path, to))}
         onDescribe={native && root && llmModel ? () => describeAll() : null}
         selected={pickedMedia} onSelect={paths => { setMediaSel(paths); setBulkNote(''); }} onBulk={bulk} bulkNote={bulkNote} family={allLtx ? 'ltx-2' : 'minimax-h3'}/>
-      {!allLtx && <div className="movie-music-brief" data-movie-references>
-        <MovieRefMods value={movie.refmods ?? []} library={refmodLibrary} onChange={list => change(m => setMovieRefmods(m, list))}/>
-        <div className="wizards-row">
-          <strong className="movie-subtitle">{t('studio.run.dock.dials')}</strong>
-          <span className="forge-note" data-movie-dials-now>{dialSummary(movie.render?.dials ?? []) || t('wizards.movie.dials.none')}</span>
-          <button type="button" className="forge-ghost" data-movie-dials-open aria-haspopup="dialog" onClick={() => setDialsOpen('movie')}>{t('wizards.movie.dials.open')}</button>
-        </div>
-      </div>}
-      <MovieSong movie={movie} native={native} root={root} folders={modelFolders(folders.models, folders.extraModels, root)} limits={limits} busy={busy || planning || !!writing} onChange={change} onPick={() => void chooseMusic()}
+    </div>,
+    song: <div key="song" data-movie-only="song" hidden={kind !== 'song' || !music?.file}>
+      <MovieSong wanted={kind === 'song'} auto={songRun} onAutoDone={() => songDone.current?.()} onReader={setReader} movie={movie} native={native} root={root} folders={modelFolders(folders.models, folders.extraModels, root)} limits={limits} busy={busy || planning || !!writing} onChange={change} onPick={() => void chooseMusic()}
         languages={aceLanguages.filter(l => l !== 'unknown').map(l => ({ code: l, label: languageLabel(l, locale) }))}/>
+    </div>,
+    music: <div key="music" data-movie-only="film" hidden={kind === 'song'}>
       <div className="movie-music-brief" data-movie-music-brief>
         <label className="movie-check movie-music-switch"><input type="checkbox" data-movie-music-on checked={musicOn(movie)} onChange={e => change(m => setMusicOn(m, e.target.checked))}/> <strong>{t('wizards.movie.music.on')}</strong></label>
         <p className="forge-note" data-movie-music-on-hint>{t(songMode(movie) ? 'wizards.movie.song.on' : musicOn(movie) ? 'wizards.movie.music.onHint' : 'wizards.movie.music.offHint', { seconds: String(musicSecs) })}</p>
@@ -1214,13 +1313,124 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         </div>; })()}
         </>}
       </div>
-    </section>
-    <section className="wizards-step movie-section" data-movie-section="plan">
-      <h4 className="movie-section-title"><span className="movie-step-n">{steps[1].n}</span> {t('wizards.movie.steps.plan')}</h4>
-    <div data-movie-plan>
-      <span className="forge-note">{t('wizards.movie.plan.title')}</span>
-      <p className="forge-note">{t('wizards.movie.plan.intro')}</p>
-      {limits && <p className="forge-note" data-movie-limits>{t('wizards.movie.plan.limits', { min: String(limits.min), max: String(limits.max), step: String(limits.step ?? 0.1) })}{limits.unverified ? ` ${t('wizards.movie.plan.unverified')}` : ''}</p>}
+    </div>,
+  };
+  /** The scenes: shown in the step that is open, the plan's while another one is. */
+  const timeline = <div className="wizards-step" data-movie-scenes>
+      <span className="forge-note" data-movie-length>{t('wizards.movie.scenesLength', { seconds: String(scenesSeconds(movie)), actual: String(Math.round(segments.reduce((a, g, n) => a + actualSeconds(movie, g, !!g.continuous && n > 0), 0) * 100) / 100) })}</span>
+      {gap !== undefined && limits && !fitsTrack(movie) && <div className="wizards-row" data-movie-track-gap>
+        <span className="forge-note" role="status">{t(gap < 0 ? 'wizards.movie.fit.short' : 'wizards.movie.fit.long', { seconds: String(Math.round(Math.abs(gap) * 10) / 10) })}</span>
+        <button type="button" className="forge-ghost" data-movie-track-fit disabled={busy || autoRun} onClick={() => change(m => songMode(m) ? fitSong(m, limits) : fitMovieToTrack(m, music!.fileSeconds!, limits))}>{t('wizards.movie.fit.run')}</button>
+      </div>}
+      {!!segments.length && !videoModel && <p className="forge-note" data-movie-shot-nomodel>{t(h3Models.length + ltxModels.length ? 'wizards.movie.shot.modelGone' : 'wizards.movie.shot.noModel')}</p>}
+      <MovieTimeline isLtx={g => !!familyOf(g)} scenes={segments} music={music} film={final} open={panel} onOpen={setPanel} toSrc={convertFileSrc}
+        running={isSceneRunning}
+        moveBlocked={busy || autoRun ? t('wizards.movie.scene.moveBusy') : orderBlocked}
+        structureBlocked={orderBlocked}
+        onMove={(id, targetId, side) => change(m => {
+          if (side === 'before') return moveScene(m, id, targetId);
+          // After the target: before the scene that follows the target's seamless chain (or at the end).
+          const order = m.items.filter(i => i.kind === 'segment'), group = sceneGroup(m, targetId);
+          const after = order[order.findIndex(i => i.id === group[group.length - 1]) + 1];
+          return moveScene(m, id, after?.id ?? null);
+        })}
+        cutsOnly={songMode(movie) ? t('wizards.movie.song.cutsOnly') : ''}
+        onRename={(id, title) => change(m => setItemTitle(m, id, title))}
+        onRemake={(id, on) => change(m => setRemake(m, id, on))}
+        onTransition={(id, kind, seconds) => { change(m => setTransition(m, id, kind, seconds)); if (!autoRunRef.current && !(sent.current?.kind === 'scene' && sent.current.origin === 'auto' && sent.current.draft === draftRef.current)) setRestitch(true); }}
+        onAdd={() => { const next = (songMode(movie) && limits ? addSongScene(movie, scene?.id, limits) : undefined) ?? addScene(movie, newSceneSeconds, scene?.id); change(() => next); const id = next.items.filter(i => i.kind === 'segment')[sceneIndex + 1]?.id; if (id) setPanel({ kind: 'scene', id }); }}
+        onRemove={id => {
+          // A made scene holds a finished clip: ask first (the file itself stays where it is). The open panel moves to a neighbour.
+          if (segments.length <= 1 && (!!joining || mixing)) return;
+          const at = segments.findIndex(g => g.id === id), g = segments[at];
+          if (!g || (g.state === 'done' && !window.confirm(t('wizards.movie.scene.removeMade', { name: g.title.trim() || t('wizards.movie.scene.untitled', { n: String(at + 1) }) })))) return;
+          change(m => songMode(m) && limits ? removeSongScene(m, id, limits) : removeScene(m, id));
+          setSceneProposal(p => p?.id === id ? null : p);
+          if (panel?.kind === 'scene' && panel.id === id) { const next = segments[at + 1]?.id ?? segments[at - 1]?.id; setPanel(next ? { kind: 'scene', id: next } : null); }
+        }}/>
+      {runPreview && <MovieRunPreview preview={runPreview} size={fixedSize} sceneName={sceneName}/>}
+      <details className="movie-more"><summary>{t('wizards.movie.guide.scenesHelp')}</summary><p className="forge-note">{t('wizards.movie.scenesHint')} {t('wizards.movie.run.hintRemake')}</p></details>
+  </div>;
+  const timelineIn: GuideStep = shown === 'scenes' || shown === 'film' ? shown : 'plan';
+  const stepProps = (id: GuideStep) => ({ n: GUIDE_STEPS.indexOf(id) + 1, id, summary: summary[id], open: shown === id, done: stepDone[id], later: GUIDE_STEPS.indexOf(id) > GUIDE_STEPS.indexOf(stage), onOpen: () => openStep(id) });
+  return <div ref={maker} className="forge-card wizards-form movie-maker" data-wizard-form="movie">
+    <div className="forge-card-head movie-head">
+      <h3 className="forge-card-title">{t(asked ? 'wizards.movie.name' : `wizards.movie.guide.kind.${kind}`)}</h3>
+      <input hidden={asked} type="text" className="movie-title" data-movie-title aria-label={t('wizards.movie.movieTitle')} placeholder={t('wizards.movie.movieTitle')} value={movie.title} maxLength={120} onChange={e => change(m => setBrief(m, { title: e.target.value }))}/>
+      {!asked && dirty && <span className="forge-note" data-movie-dirty>{t('wizards.movie.unsaved')}</span>}
+      <div className="movie-button-group" role="group" aria-label={t('wizards.movie.file')}>
+        {!asked && !count && !guideBusy && !guide && <button type="button" className="movie-link" data-movie-kind-change onClick={() => setChoosing(true)}>{t('wizards.movie.guide.other')}</button>}
+        <button type="button" className="forge-ghost" data-movie-new hidden={asked && !dirty} disabled={busy} onClick={fresh}>{t('wizards.movie.new')}</button>
+        <button type="button" className="forge-ghost" data-movie-save hidden={asked && !dirty} disabled={!native || !dirty} onClick={() => void save()}>{t('wizards.movie.save')}</button>
+      </div>
+    </div>
+    <MovieKinds hidden={!asked} onPick={pickKind}/>
+    {gone && <div className="wizards-step" role="alert" data-movie-gone>
+      <p className="forge-note">{t('wizards.movie.check.missing', { count: String(gone.missing.length) })}</p>
+      <ul>{gone.missing.slice(0, 30).map((f, n) => <li key={n} className="forge-note" title={f.path}>{t(`wizards.movie.check.${f.kind}`, { title: movie.items.find(i => i.id === f.id)?.title || f.id, name: fileName(f.path) })}</li>)}</ul>
+      {gone.truncated && <p className="forge-note">{t('wizards.movie.check.truncated')}</p>}
+      <div className="wizards-row">
+        {gone.missing.some(f => f.kind === 'result') && <button type="button" className="forge-ghost" data-movie-gone-mark onClick={() => { const ids = [...new Set(gone.missing.filter(f => f.kind === 'result').map(f => f.id))]; change(m => markResultsMissing(m, ids)); setGone(g => g && { ...g, missing: g.missing.filter(f => f.kind !== 'result') }); }}>{t('wizards.movie.check.mark')}</button>}
+        <button type="button" className="forge-ghost" data-movie-gone-dismiss onClick={() => setGone(null)}>{t('wizards.movie.check.dismiss')}</button>
+      </div>
+    </div>}
+    <div className="movie-guide" data-movie-guide hidden={asked}>
+      <MovieStep {...stepProps('idea')}>
+        <MovieNeeds needs={needs} text={needText} action={needAction}/>
+        {(kind === 'song' ? [step1.song, step1.pool, step1.story] : kind === 'media' ? [step1.pool, step1.story, step1.song] : [step1.story, step1.pool, step1.song])}
+        <div className="movie-essentials">
+          <label className="forge-field"><span>{t('wizards.movie.aspect')}</span>
+            <AspectPicker data-movie-aspect value={movie.aspect} omit={['custom']} onChange={a => change(m => setBrief(m, { aspect: a }))}/></label>
+          <div className="movie-length" hidden={kind === 'song'}>
+        <label className="forge-field movie-num"><span>{t('wizards.movie.plan.wantedSeconds')}</span>
+          <input type="number" data-movie-wanted-seconds min={limits?.min ?? 1} max={WANTED_LIMITS.seconds} step={limits?.step ?? 0.5} value={movie.wanted?.seconds ?? ''} placeholder={String(wanted.seconds)} title={t('wizards.movie.plan.wantedSecondsHint')} disabled={planning || !!writing}
+            onChange={e => { const v = Number(e.target.value); change(m => setWanted(m, { seconds: e.target.value === '' || !(v > 0) ? undefined : Math.min(WANTED_LIMITS.seconds, v) })); }}/></label>
+            <div className="movie-chips" role="group" aria-label={t('wizards.movie.plan.wantedSeconds')}>{[30, 60, 120].map(n => <button type="button" key={n} aria-pressed={wanted.seconds === n} data-movie-length-chip={n} disabled={planning || !!writing} onClick={() => change(m => setWanted(m, { seconds: n }))}>{t('wizards.movie.scene.seconds', { seconds: String(n) })}</button>)}</div>
+          </div>
+          {kind === 'song' && <p className="forge-note">{t('wizards.movie.guide.songLength')}</p>}
+        </div>
+        {step1.music}
+        <details className="movie-more" data-movie-customise>
+          <summary>{t('wizards.movie.guide.customise')}</summary>
+          <p className="forge-note">{t('wizards.movie.guide.customiseHint')}</p>
+          <div className="wizards-fields movie-idea-head">
+          <label className="forge-field"><span>{t('studio.run.resolution.title')}</span>
+            <select data-movie-render-resolution value={render.resolution} onChange={e => change(m => setRender(m, { resolution: e.target.value }))}>
+              {MOVIE_RESOLUTIONS.map(r => <option key={r} value={r}>{resolutionLabel(r, t)}</option>)}
+            </select></label>
+          <label className="forge-field movie-num"><span>{t('studio.run.steps')}</span>
+            <input type="number" data-movie-render-steps min={SAMPLING_LIMITS.steps[0]} max={SAMPLING_LIMITS.steps[1]} step={1} value={movieSampling?.steps ?? ''}
+              onChange={e => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) change(m => setRender(m, { steps: v })); }}/></label>
+          <label className="forge-field movie-num"><span>{t('studio.run.cfg')}</span>
+            <input type="number" data-movie-render-cfg min={SAMPLING_LIMITS.cfg[0]} max={SAMPLING_LIMITS.cfg[1]} step={0.1} value={movieSampling?.cfg ?? ''}
+              onChange={e => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) change(m => setRender(m, { cfg: v })); }}/></label>
+          <label className="forge-field"><span>{t('studio.run.opt.speed')}</span>
+            <select data-movie-render-speed value={render.speed ?? (speedOf(undefined, defaultFamily) || 'normal')} title={t('studio.speed.help')} onChange={e => change(m => setRender(m, { speed: e.target.value as 'normal' | Speed }))}>
+              <option value="normal">{t('studio.speed.off')}</option>{speeds.filter(s => !allLtx || s === 'fast').map(s => <option key={s} value={s}>{t(`studio.speed.${s}`)}</option>)}
+            </select></label>
+          {(render.steps !== undefined || render.cfg !== undefined) && <button type="button" className="forge-ghost movie-render-reset" data-movie-render-reset title={t('wizards.movie.render.resetHint')} aria-label={t('wizards.movie.render.resetHint')}
+            onClick={() => change(m => setRender(m, { steps: undefined, cfg: undefined }))}>{t('wizards.movie.render.reset')}</button>}
+          </div>
+      <p className="forge-note" data-movie-render-note>{t('wizards.movie.render.movieNote', {
+          size: movie.aspect === 'auto' ? t('wizards.movie.render.autoSize') : fixedSize ? `${fixedSize.width}×${fixedSize.height}` : '—',
+          steps: String(movieSampling?.steps ?? '—'), cfg: String(movieSampling?.cfg ?? '—'), sampler: `${movieSampling?.sampler ?? '—'} / ${movieSampling?.scheduler ?? '—'}`,
+          model: videoModel?.name ?? t('wizards.movie.render.noModel'),
+        }) + (render.steps === undefined && render.cfg === undefined ? ` ${t(variant ? 'wizards.movie.render.variantStart' : 'wizards.movie.render.familyStart', { variant: variant?.id ?? '' })}` : '')}</p>
+      {movie.aspect === 'auto' && <p className="forge-note" data-movie-aspect-auto>{t('wizards.movie.aspectAuto')}</p>}
+      {(h3Models.length + ltxModels.length > 1 || (!videoModel && h3Models.length + ltxModels.length > 0)) && !!segments.length && <label className="forge-field"><span>{t('wizards.movie.shot.model')}</span>
+        <select data-movie-shot-model value={videoModel?.name ?? ''} disabled={busy || autoRun} onChange={e => pickMovieModel(e.target.value)}>
+          {!videoModel && <option value="">—</option>}
+          {[PLAN_FAMILY, ...SCENE_FAMILIES].map(f => { const list = [...h3Models, ...ltxModels].filter(x => x.family === f); return !!list.length && <optgroup key={f} label={familyData(f)?.name ?? f}>{list.map(x => <option key={x.path} value={x.name}>{x.name}</option>)}</optgroup>; })}
+        </select></label>}
+      {!allLtx && <div className="movie-music-brief" data-movie-references>
+        <MovieRefMods value={movie.refmods ?? []} library={refmodLibrary} onChange={list => change(m => setMovieRefmods(m, list))}/>
+        <div className="wizards-row">
+          <strong className="movie-subtitle">{t('studio.run.dock.dials')}</strong>
+          <span className="forge-note" data-movie-dials-now>{dialSummary(movie.render?.dials ?? []) || t('wizards.movie.dials.none')}</span>
+          <button type="button" className="forge-ghost" data-movie-dials-open aria-haspopup="dialog" onClick={() => setDialsOpen('movie')}>{t('wizards.movie.dials.open')}</button>
+        </div>
+      </div>}
+          <div className="movie-planner">
       {llm && !llm.length && <p className="forge-note" data-movie-no-model>{t('wizards.movie.plan.noModel')}</p>}
       {!!llm?.length && <label className="forge-field"><span>{t('wizards.movie.plan.model')}</span>
         <select data-movie-llm value={llmKey} onChange={e => { setLlmKey(e.target.value); setAsk(null); }}>
@@ -1240,33 +1450,23 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           </select></label>}
         {forgeBlocked && <p className="forge-note" data-movie-forge-blocked>{forgeBlocked}</p>}
       </div>
-      <div className="movie-plan-wanted" data-movie-plan-wanted>
-        <div className="movie-inline-fields">
-        <label className="forge-field movie-num"><span>{t('wizards.movie.plan.wantedSeconds')}</span>
-          <input type="number" data-movie-wanted-seconds min={limits?.min ?? 1} max={WANTED_LIMITS.seconds} step={limits?.step ?? 0.5} value={movie.wanted?.seconds ?? ''} placeholder={String(wanted.seconds)} title={t('wizards.movie.plan.wantedSecondsHint')} disabled={planning || !!writing}
-            onChange={e => { const v = Number(e.target.value); change(m => setWanted(m, { seconds: e.target.value === '' || !(v > 0) ? undefined : Math.min(WANTED_LIMITS.seconds, v) })); }}/></label>
+            <div className="movie-inline-fields" data-movie-plan-wanted>
         <label className="forge-field movie-num"><span>{t('wizards.movie.plan.wantedScenes')}</span>
           <input type="number" data-movie-wanted-scenes min={1} max={WANTED_LIMITS.scenes} step={1} value={movie.wanted?.scenes ?? ''} placeholder={limits ? `${t('wizards.movie.plan.scenesAuto')} (${autoScenes(movie, wanted.seconds, limits)})` : t('wizards.movie.plan.scenesAuto')} title={t('wizards.movie.plan.wantedScenesHint', { max: String(limits?.max ?? 15) })} disabled={planning || !!writing}
             onChange={e => { const v = Math.round(Number(e.target.value)); change(m => setWanted(m, { scenes: e.target.value === '' || !(v >= 1) ? undefined : Math.min(WANTED_LIMITS.scenes, v) })); }}/></label>
-        </div>
-        <p className="forge-note">{t('wizards.movie.plan.wantedHint')}</p>
-      </div>
-      <div className="wizards-row movie-button-group">
-        <button type="button" className="action-button" data-movie-plan-run disabled={songMode(movie) || !!planBlocked || planning || revising || !!writing} title={songMode(movie) ? t('wizards.movie.song.planFixed') : planBlocked || undefined} onClick={() => void begin('suggest')}>{t(planning && planMode === 'suggest' ? 'wizards.movie.plan.busy' : 'wizards.movie.plan.run')}</button>
-        <button type="button" className="forge-ghost" data-movie-plan-write disabled={!!planBlocked || planning || revising || !!writing || !segments.length} title={planBlocked || (!segments.length ? t('wizards.movie.plan.writeNeedsScenes') : undefined)} onClick={() => void begin('write')}>{t(planning && planMode === 'write' ? 'wizards.movie.plan.busy' : 'wizards.movie.plan.write')}</button>
-        {planBlocked && <span className="forge-note" data-movie-plan-blocked>{planBlocked}</span>}
-        {!planBlocked && songMode(movie) && <span className="forge-note" data-movie-plan-song>{t('wizards.movie.song.planFixed')}</span>}
-      </div>
-      <div className="wizards-row">
-        {planning && <button type="button" className="forge-ghost" data-movie-plan-cancel onClick={cancelPlanner}>{t('wizards.movie.plan.cancel')}</button>}
-        <label className="forge-note movie-check" title={t('wizards.movie.plan.rePlaceMineHint')}><input type="checkbox" data-movie-plan-replace-media checked={rePlaceMine} disabled={planning || !!writing || !movie.media?.length} onChange={e => setRePlaceMine(e.target.checked)}/> {t('wizards.movie.plan.rePlaceMine')}</label>
-      </div>
+            </div>
+          </div>
+        </details>
+      </MovieStep>
+      <MovieStep {...stepProps('plan')}>
+        <div className="wizards-step" data-movie-plan>
+        {!count && !job && !check && !guide && !thinking && <p className="forge-note" data-movie-plan-empty>{t('wizards.movie.guide.planEmpty')}</p>}
       {ask && <div className="wizards-step" role="alertdialog" aria-label={t('wizards.movie.plan.remoteTitle')} data-movie-remote>
         <strong>{t('wizards.movie.plan.remoteTitle')}</strong>
         <p className="forge-note">{t('wizards.movie.plan.remoteBody', { chars: String(ask.chars), scenes: String(ask.scenes), host: ask.host })}</p>
         <div className="wizards-row movie-button-group">
           <button type="button" className="action-button" data-movie-remote-send onClick={() => { logMovieNotice('plan-remote'); void run(ask.mode); }}>{t('wizards.movie.plan.remoteSend')}</button>
-          <button type="button" className="forge-ghost" data-movie-remote-cancel onClick={() => setAsk(null)}>{t('wizards.movie.plan.cancel')}</button>
+          <button type="button" className="forge-ghost" data-movie-remote-cancel onClick={() => { setAsk(null); setGuide(null); }}>{t('wizards.movie.plan.cancel')}</button>
         </div>
       </div>}
       {job && (() => {
@@ -1348,82 +1548,60 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         </details> : <p className="forge-note" data-movie-plan-continuity>{t('wizards.movie.plan.continuityClean')}</p>)}
         {check.warnings.map((w, n) => <p key={n} className="forge-note" data-movie-plan-warning>{w}</p>)}
         <div className="wizards-row movie-button-group">
-          <button type="button" className="action-button" data-movie-plan-apply disabled={!!checkOpts.order && (busy || autoRun)} title={checkOpts.order && (busy || autoRun) ? t('wizards.movie.scene.moveBusy') : undefined} onClick={() => { const plan = check.plan!; change(m => applyPlan(m, plan, { rewriteMade, ...checkOpts })); logMovieNotice('plan-applied'); setCheck(null); setRewriteMade(false); setNote(t('wizards.movie.plan.applied')); }}>{t('wizards.movie.plan.apply')}</button>
+          <button type="button" className="action-button" data-movie-plan-apply disabled={!!checkOpts.order && (busy || autoRun)} title={checkOpts.order && (busy || autoRun) ? t('wizards.movie.scene.moveBusy') : undefined} onClick={applyCheck}>{t('wizards.movie.plan.apply')}</button>
           <button type="button" className="forge-ghost" data-movie-plan-discard onClick={() => setCheck(null)}>{t('wizards.movie.plan.discard')}</button>
         </div>
       </div>}
-    </div>
+        </div>
+        {timelineIn === 'plan' && timeline}
+        {canRevise && !!count && <div className="movie-revise-used" data-movie-revise-used>
+          <label className="forge-field"><span>{t('wizards.movie.guide.tell')}</span>
+            <input type="text" data-movie-revise-text maxLength={INSTRUCTION_MAX} value={instruction} placeholder={t('wizards.movie.plan.revise.placeholder')} onChange={e => setInstruction(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') reviseUsed(); }}/></label>
+          <button type="button" className="forge-ghost" data-movie-revise-go disabled={!instruction.trim()} onClick={reviseUsed}>{t('wizards.movie.guide.tellGo')}</button>
+        </div>}
       {story && <details className="movie-lore" data-movie-story-stage>
         <summary className="forge-note">{t('wizards.movie.plan.lore')}</summary>
         <textarea aria-label={t('wizards.movie.plan.lore')} data-movie-lore rows={4} maxLength={20000} disabled={!!story.locked} value={story.text} onChange={e => change(m => editItem(m, story.id, e.target.value))}/>
       </details>}
-    </section>
-    <section className="wizards-step movie-section" data-movie-scenes>
-      <div className="wizards-step-head">
-        <h4 className="movie-section-title"><span className="movie-step-n">{steps[2].n}</span> {t('wizards.movie.steps.scenes')}</h4>
-        <span className="forge-note" data-movie-length>{t('wizards.movie.scenesLength', { seconds: String(scenesSeconds(movie)), actual: String(Math.round(segments.reduce((a, g, n) => a + actualSeconds(movie, g, !!g.continuous && n > 0), 0) * 100) / 100) })}</span>
-      </div>
-      <p className="forge-note">{t('wizards.movie.scenesHint')}</p>
-      {gap !== undefined && limits && !fitsTrack(movie) && <div className="wizards-row" data-movie-track-gap>
-        <span className="forge-note" role="status">{t(gap < 0 ? 'wizards.movie.fit.short' : 'wizards.movie.fit.long', { seconds: String(Math.round(Math.abs(gap) * 10) / 10) })}</span>
-        <button type="button" className="forge-ghost" data-movie-track-fit disabled={busy || autoRun} onClick={() => change(m => songMode(m) ? fitSong(m, limits) : fitMovieToTrack(m, music!.fileSeconds!, limits))}>{t('wizards.movie.fit.run')}</button>
-      </div>}
-      {!!segments.length && !videoModel && <p className="forge-note" data-movie-shot-nomodel>{t(h3Models.length + ltxModels.length ? 'wizards.movie.shot.modelGone' : 'wizards.movie.shot.noModel')}</p>}
-      {(h3Models.length + ltxModels.length > 1 || (!videoModel && h3Models.length + ltxModels.length > 0)) && !!segments.length && <label className="forge-field"><span>{t('wizards.movie.shot.model')}</span>
-        <select data-movie-shot-model value={videoModel?.name ?? ''} disabled={busy || autoRun} onChange={e => pickMovieModel(e.target.value)}>
-          {!videoModel && <option value="">—</option>}
-          {[PLAN_FAMILY, ...SCENE_FAMILIES].map(f => { const list = [...h3Models, ...ltxModels].filter(x => x.family === f); return !!list.length && <optgroup key={f} label={familyData(f)?.name ?? f}>{list.map(x => <option key={x.path} value={x.name}>{x.name}</option>)}</optgroup>; })}
-        </select></label>}
-      <MovieTimeline isLtx={g => !!familyOf(g)} scenes={segments} music={music} film={final} open={panel} onOpen={setPanel} toSrc={convertFileSrc}
-        running={isSceneRunning}
-        moveBlocked={busy || autoRun ? t('wizards.movie.scene.moveBusy') : orderBlocked}
-        structureBlocked={orderBlocked}
-        onMove={(id, targetId, side) => change(m => {
-          if (side === 'before') return moveScene(m, id, targetId);
-          // After the target: before the scene that follows the target's seamless chain (or at the end).
-          const order = m.items.filter(i => i.kind === 'segment'), group = sceneGroup(m, targetId);
-          const after = order[order.findIndex(i => i.id === group[group.length - 1]) + 1];
-          return moveScene(m, id, after?.id ?? null);
-        })}
-        cutsOnly={songMode(movie) ? t('wizards.movie.song.cutsOnly') : ''}
-        onRename={(id, title) => change(m => setItemTitle(m, id, title))}
-        onRemake={(id, on) => change(m => setRemake(m, id, on))}
-        onTransition={(id, kind, seconds) => { change(m => setTransition(m, id, kind, seconds)); if (!autoRunRef.current && !(sent.current?.kind === 'scene' && sent.current.origin === 'auto' && sent.current.draft === draftRef.current)) setRestitch(true); }}
-        onAdd={() => { const next = (songMode(movie) && limits ? addSongScene(movie, scene?.id, limits) : undefined) ?? addScene(movie, newSceneSeconds, scene?.id); change(() => next); const id = next.items.filter(i => i.kind === 'segment')[sceneIndex + 1]?.id; if (id) setPanel({ kind: 'scene', id }); }}
-        onRemove={id => {
-          // A made scene holds a finished clip: ask first (the file itself stays where it is). The open panel moves to a neighbour.
-          if (segments.length <= 1 && (!!joining || mixing)) return;
-          const at = segments.findIndex(g => g.id === id), g = segments[at];
-          if (!g || (g.state === 'done' && !window.confirm(t('wizards.movie.scene.removeMade', { name: g.title.trim() || t('wizards.movie.scene.untitled', { n: String(at + 1) }) })))) return;
-          change(m => songMode(m) && limits ? removeSongScene(m, id, limits) : removeScene(m, id));
-          setSceneProposal(p => p?.id === id ? null : p);
-          if (panel?.kind === 'scene' && panel.id === id) { const next = segments[at + 1]?.id ?? segments[at - 1]?.id; setPanel(next ? { kind: 'scene', id: next } : null); }
-        }}/>
-    </section>
-    <section className="wizards-step movie-section" data-movie-section="make">
-      <h4 className="movie-section-title"><span className="movie-step-n">{steps[3].n}</span> {t('wizards.movie.steps.film')}</h4>
-      <p className="forge-note">{t('wizards.movie.run.hint')} {t('wizards.movie.run.hintRemake')}</p>
+        <details className="movie-more" data-movie-by-hand>
+          <summary>{t('wizards.movie.guide.byHand')}</summary>
+          <p className="forge-note">{t('wizards.movie.plan.intro')}</p>
+          {limits && <p className="forge-note" data-movie-limits>{t('wizards.movie.plan.limits', { min: String(limits.min), max: String(limits.max), step: String(limits.step ?? 0.1) })}{limits.unverified ? ` ${t('wizards.movie.plan.unverified')}` : ''}</p>}
       <div className="wizards-row movie-button-group">
-        <button type="button" className="action-button" data-movie-run disabled={!native || !onPrepare || !videoModel || autoRun || busy || !!busyReason || !segments.length} title={busyReason || (!videoModel ? t('wizards.movie.shot.noModel') : undefined)} onClick={startRun}>{autoRun ? t('wizards.movie.run.running') : toMake && toMake < segments.length ? t('wizards.movie.run.startCount', { count: String(toMake) }) : t(step.kind === 'done' ? 'wizards.movie.run.again' : 'wizards.movie.run.start')}</button>
-        {autoRun && <button type="button" className="forge-ghost" data-movie-run-stop onClick={stopRun}>{t('wizards.movie.run.stop')}</button>}
+        <button type="button" className="action-button" data-movie-plan-run disabled={songMode(movie) || !!planBlocked || planning || revising || !!writing} title={songMode(movie) ? t('wizards.movie.song.planFixed') : planBlocked || undefined} onClick={() => void begin('suggest')}>{t(planning && planMode === 'suggest' ? 'wizards.movie.plan.busy' : 'wizards.movie.plan.run')}</button>
+        <button type="button" className="forge-ghost" data-movie-plan-write disabled={!!planBlocked || planning || revising || !!writing || !segments.length} title={planBlocked || (!segments.length ? t('wizards.movie.plan.writeNeedsScenes') : undefined)} onClick={() => void begin('write')}>{t(planning && planMode === 'write' ? 'wizards.movie.plan.busy' : 'wizards.movie.plan.write')}</button>
+        {planBlocked && <span className="forge-note" data-movie-plan-blocked>{planBlocked}</span>}
+        {!planBlocked && songMode(movie) && <span className="forge-note" data-movie-plan-song>{t('wizards.movie.song.planFixed')}</span>}
       </div>
-      {runPreview && <MovieRunPreview preview={runPreview} size={fixedSize} sceneName={sceneName}/>}
+      <div className="wizards-row">
+        {planning && <button type="button" className="forge-ghost" data-movie-plan-cancel onClick={cancelPlanner}>{t('wizards.movie.plan.cancel')}</button>}
+        <label className="forge-note movie-check" title={t('wizards.movie.plan.rePlaceMineHint')}><input type="checkbox" data-movie-plan-replace-media checked={rePlaceMine} disabled={planning || !!writing || !movie.media?.length} onChange={e => setRePlaceMine(e.target.checked)}/> {t('wizards.movie.plan.rePlaceMine')}</label>
+      </div>
+        </details>
+      </MovieStep>
+      <MovieStep {...stepProps('scenes')}>
       {forging && <div className="wizards-row"><p className="forge-note" role="status" data-movie-forging>{t('wizards.movie.forge.writing', { n: String(segments.findIndex(i => i.id === forging) + 1), total: String(segments.length), title: sceneName(forging) })}</p>
         {!autoRun && <button type="button" className="forge-ghost" data-movie-forging-stop onClick={stopForge}>{t('wizards.movie.plan.cancel')}</button>}</div>}
       {autoRun && !forging && <p className="forge-note" role="status" data-movie-run-step>{t(`wizards.movie.run.step.${step.kind}`, { name: step.kind === 'scene' ? (movie.items.find(i => i.id === step.id)?.title || t('wizards.movie.scene.untitled', { n: String(segments.findIndex(i => i.id === step.id) + 1) })) : '' })}</p>}
       {joining && <p className="forge-note" data-movie-run-joining>{joining}</p>}
+      {cutOff && <p className="forge-note" role="status" data-movie-cut-off>{t('wizards.movie.cutOff', { names: cutOff.ids.map(id => id === 'music' ? t('wizards.movie.music.title') : poolScenes.find(x => x.id === id)?.name ?? id).join(', ') })}</p>}
+        {!count && <p className="forge-note">{t('wizards.movie.guide.scenesEmpty')}</p>}
+        {timelineIn === 'scenes' && timeline}
+      </MovieStep>
+      <MovieStep {...stepProps('film')}>
       {finalClip && <div className="movie-result" data-movie-result>
         <strong>{t(finalClip === filmClip ? 'wizards.movie.result.film' : 'wizards.movie.result.scored')}</strong>
-        {panel?.kind !== 'film' && panel?.kind !== 'music' && <MoviePlayer path={finalClip} media="video" toSrc={convertFileSrc} data-movie-result-video/>}
+        {shown === 'film' && panel?.kind !== 'film' && panel?.kind !== 'music' && <MoviePlayer path={finalClip} media="video" toSrc={convertFileSrc} data-movie-result-video/>}
         <div className="wizards-row movie-button-group">
-          <button type="button" className="action-button" data-movie-result-open onClick={() => setPanel({ kind: 'film' })}>{t('wizards.movie.result.open')}</button>
-          <button type="button" className="forge-ghost" data-movie-result-reveal disabled={!native} title={t('wizards.movie.result.revealHint')} onClick={() => { void invoke('native_media_reveal', { path: finalClip }).catch(e => setError(String(e))); }}>{t('wizards.movie.result.reveal')}</button>
+          <button type="button" className="forge-ghost" data-movie-result-open onClick={() => setPanel({ kind: 'film' })}>{t('wizards.movie.result.open')}</button>
         </div>
       </div>}
-      {cutOff && <p className="forge-note" role="status" data-movie-cut-off>{t('wizards.movie.cutOff', { names: cutOff.ids.map(id => id === 'music' ? t('wizards.movie.music.title') : poolScenes.find(x => x.id === id)?.name ?? id).join(', ') })}</p>}
+        {!finalClip && <p className="forge-note">{t('wizards.movie.guide.filmEmpty')}</p>}
+        {timelineIn === 'film' && timeline}
+      </MovieStep>
+    </div>
       {note && <p className="forge-note" role="status" data-movie-note>{note}</p>}
       {error && <p className="error-message" role="alert" data-movie-error>{error}</p>}
-    </section>
     {panelScene && (() => { const g = panelScene, n = segments.indexOf(g); return <MoviePanel kind="scene" title={g.title.trim() || t('wizards.movie.scene.untitled', { n: String(n + 1) })} onClose={() => setPanel(null)}>
       <div className="wizards-step movie-scene-editor" key={g.id} data-movie-segment={g.id}>
           {/* First: a click on a made scene shows its clip without scrolling. */}
@@ -1599,23 +1777,17 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         const found = chainOf(movie, g.id), plan = found && found.chain.ids.length > 1 ? chainPlan(movie, found.chain, 'dials').plan : null;
         return <SceneDials {...shared} key={g.id} title={`${t('studio.run.dock.dials')} · ${sceneName(g.id)}`} value={sceneDials(movie, g)} steps={startFor(g)?.steps ?? 30} timeline={dialTimeline(firstTakeFrames(g.seconds ?? 5), plan, true)} onChange={rows => change(m => setSceneDials(m, g.id, rows))}/>;
       })()}
-    <div className="wizards-step" data-movie-saved>
-      <span className="forge-note">{t('wizards.movie.open')}</span>
+    <details className="movie-saved" data-movie-saved open={asked}>
+      <summary>{t('wizards.movie.open')}</summary>
       {saved && !saved.movies.length && <p className="forge-note" data-movie-none>{t('wizards.movie.none')}</p>}
       {saved?.movies.map(s => <div className="wizards-row" key={s.id} data-movie-saved-item={s.id}>
         <button type="button" className="forge-ghost" data-movie-open={s.id} disabled={busy} onClick={() => void open(s.id)}>{s.title || s.id}</button>
         <span className="forge-note">{t('wizards.movie.savedInfo', { items: String(s.items), seconds: String(s.targetSeconds) })}</span>
       </div>)}
       {!!saved?.damaged && <p className="forge-note" data-movie-damaged>{t('wizards.movie.damaged', { count: String(saved.damaged) })}</p>}
-    </div>
-    {gone && <div className="wizards-step" role="alert" data-movie-gone>
-      <p className="forge-note">{t('wizards.movie.check.missing', { count: String(gone.missing.length) })}</p>
-      <ul>{gone.missing.slice(0, 30).map((f, n) => <li key={n} className="forge-note" title={f.path}>{t(`wizards.movie.check.${f.kind}`, { title: movie.items.find(i => i.id === f.id)?.title || f.id, name: fileName(f.path) })}</li>)}</ul>
-      {gone.truncated && <p className="forge-note">{t('wizards.movie.check.truncated')}</p>}
-      <div className="wizards-row">
-        {gone.missing.some(f => f.kind === 'result') && <button type="button" className="forge-ghost" data-movie-gone-mark onClick={() => { const ids = [...new Set(gone.missing.filter(f => f.kind === 'result').map(f => f.id))]; change(m => markResultsMissing(m, ids)); setGone(g => g && { ...g, missing: g.missing.filter(f => f.kind !== 'result') }); }}>{t('wizards.movie.check.mark')}</button>}
-        <button type="button" className="forge-ghost" data-movie-gone-dismiss onClick={() => setGone(null)}>{t('wizards.movie.check.dismiss')}</button>
-      </div>
-    </div>}
+    </details>
+    {!asked && <MovieBar main={main}>
+      {main.id === 'plan' && <label className="forge-note movie-check"><input type="checkbox" data-movie-plan-first checked={planFirst} onChange={e => setPlanFirst(e.target.checked)}/> {t('wizards.movie.guide.planFirst')}</label>}
+    </MovieBar>}
   </div>;
 }

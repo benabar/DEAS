@@ -19,13 +19,20 @@ export interface MovieSongProps {
   busy: boolean;
   onChange: (edit: (m: MovieManifest) => MovieManifest) => void;
   onPick: () => void;
+  /** The movie is going to be a music video: the section is open from the start. */
+  wanted?: boolean;
+  /** Counts up when the one-button run wants the song read (if its words are not known and can be) and cut; `onAutoDone` answers once. */
+  auto?: number;
+  onAutoDone?: (ok: boolean) => void;
+  /** Whether the installed models can read this song's lyrics. */
+  onReader?: (ready: boolean) => void;
 }
 /** Movie Maker's music video (UX-22d8): choose a song, have its lyrics read and timed, cut the film into scenes that fit it. */
-export function MovieSong({ movie, native, root, folders, limits, languages, busy, onChange, onPick }: MovieSongProps) {
+export function MovieSong({ movie, native, root, folders, limits, languages, busy, onChange, onPick, wanted = false, auto = 0, onAutoDone, onReader }: MovieSongProps) {
   const { t } = useI18n();
   const music = movie.items.find(i => i.kind === 'music'), path = music?.file, timed = music?.timed ?? '';
   const [open, setOpen] = usePref<boolean>('wizards.movie.song.open', false, (v): v is boolean => typeof v === 'boolean');
-  const shown = open || songMode(movie);
+  const shown = open || wanted || songMode(movie);
   const [pace, setPace] = usePref<SongPace>('wizards.movie.song.pace', 'auto', isPace);
   const [language, setLanguage] = useState('');
   const [status, setStatus] = useState<WordsStatus | null>(null);
@@ -58,6 +65,8 @@ export function MovieSong({ movie, native, root, folders, limits, languages, bus
   const sung = plainLines(timed), needHear = !sung.length || error === t('wizards.movie.song.error.MOVIE_SONG_HEAR');
   const ready = !!status && (status.times && (!needHear || status.hear) || status.whisper), better = !!status && status.whisper && !(status.times && (!needHear || status.hear));
   const size = ((status?.times ? 0 : 1.8) + (needHear && !status?.hear ? 1.6 : 0)).toFixed(1);
+  const report = useRef(onReader); report.current = onReader;
+  useEffect(() => { if (status) report.current?.(ready); }, [status, ready]);
   const fetchModels = async () => {
     setError(''); setStatus(s => s && { ...s, state: 'downloading', done: 0, total: 0 });
     try { const s = await setupWords(folders, needHear); if (alive.current) setStatus(s); }
@@ -77,24 +86,36 @@ export function MovieSong({ movie, native, root, folders, limits, languages, bus
     } catch (e) { if (same(id, path)) fail(e); }
     finally { if (alive.current) setWorking(''); }
   };
-  const cut = async () => {
-    if (!path || !limits) return;
+  const cut = async (): Promise<boolean> => {
+    if (!path || !limits) return false;
     const id = movie.id;
-    if (movie.items.some(i => i.kind === 'segment' && i.state === 'done') && !window.confirm(t('wizards.movie.song.cutMade'))) return;
+    if (movie.items.some(i => i.kind === 'segment' && i.state === 'done') && !window.confirm(t('wizards.movie.song.cutMade'))) return false;
     setError(''); setNote(''); setWorking('cut');
     try {
       const map = await songMap(path);
-      if (!same(id, path)) return;
+      if (!same(id, path)) return false;
       const cur = latest.current, file = cur.items.find(i => i.kind === 'music')?.fileSeconds;
       // What the file says and what was decoded can differ by a few frames: the scenes may only use what both have.
       const frames = cutSong({ ...map, seconds: Math.min(map.seconds, file ?? map.seconds) }, SONG_PACES[pace], limits, parseTimed(cur.items.find(i => i.kind === 'music')?.timed));
       const r = applySongCut(cur, frames);
-      if ('refused' in r) { setError(t(r.refused === 'locked' ? 'wizards.movie.song.locked' : 'wizards.movie.song.error.MOVIE_SONG_SHORT')); return; }
+      if ('refused' in r) { setError(t(r.refused === 'locked' ? 'wizards.movie.song.locked' : 'wizards.movie.song.error.MOVIE_SONG_SHORT')); return false; }
       onChange(() => setWanted(r.movie, { seconds: undefined, scenes: undefined }));
       setNote(t(map.bpm ? 'wizards.movie.song.cutDone' : 'wizards.movie.song.cutNoBeat', { scenes: String(frames.length), bpm: String(Math.round(map.bpm ?? 0)) }));
-    } catch (e) { if (same(id, path)) fail(e); }
+      return true;
+    } catch (e) { if (same(id, path)) fail(e); return false; }
     finally { if (alive.current) setWorking(''); }
   };
+  // The one-button run: words first (without them the scenes only follow the beat), then the cut.
+  const answered = useRef(auto), doneRef = useRef(onAutoDone); doneRef.current = onAutoDone;
+  useEffect(() => {
+    if (auto === answered.current) return;
+    answered.current = auto;
+    void (async () => {
+      if (!parseTimed(timed).length && ready && root) await read();
+      const ok = await cut();
+      if (alive.current) doneRef.current?.(ok);
+    })();
+  }, [auto]); // eslint-disable-line react-hooks/exhaustive-deps
   const times = parseTimed(timed).length, noPicture = !(movie.media ?? []).some(x => x.media === 'image') && !movie.refmods?.some(r => !r.kinds?.length || r.kinds.some(k => k !== 'audio'));
   return <details className="movie-music-brief" data-movie-song open={shown} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary><strong>{t('wizards.movie.song.title')}</strong></summary>

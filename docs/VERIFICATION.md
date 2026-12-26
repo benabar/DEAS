@@ -1,5 +1,12 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Movie Maker: the guided way (UX-35, 0.4.36, 2026-12-27)
+
+- **Logic** (`lib/movieGuide.ts`): what each kind asks for, which step is open, the next action of the one-button run, no action tried in a loop, no scene of the user replaced without asking (8 tests).
+- **Interface**, fixture planner: idea to plan and stop there; idea to the first scene handed to Generate in one press; own scenes keep their text until the plan is accepted; an unusable plan stops the run once, with the reason; Stop during a slow answer; a used plan changed by an instruction; a failed scene offered again (7 new tests; 137 wizard tests).
+- **Debug build** with an isolated profile, German and English, 1600x1000 and 1280x760: first screen, checklist, media picker from the checklist, scenes half made, film made. The finished film was first cut off by the button bar and therefore black; it is now at most 34 % of the window high and plays at both sizes.
+- **Not checked:** a real run with a language model and a graphics card from the idea or a song to the film, Windows, clicks by a person.
+
 ## LTX 2.5 decoding on 16 GB under Windows (UX-34i, 0.4.36, 2026-12-26)
 
 Windows, 16 GB Ada card, 32 GB RAM, ComfyUI 0.49, throwaway backend, 1280x704, 15 steps, one scene and seed. The streamed node got the graph's latent directly, with the guide frame still in it (8 frames more); graphs compiled by DEAS crop it.

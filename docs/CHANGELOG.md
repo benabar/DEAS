@@ -2,6 +2,9 @@
 
 ## 0.4.36 (unreleased)
 
+- **Changed: Movie Maker leads you step by step.** You choose what you want to make (a film from an idea, a music video, a film from your pictures), a checklist shows what is there and what is missing, only one step is open at a time, and one button at the bottom always does the next thing. All settings are still there, under **Customise** and in each scene. Saved films open as before. See [Dark Wizards → Movie Maker](DARK-WIZARDS.md#movie-maker).
+- **Added: from the idea to the film with one press (Movie Maker).** DEAS describes your pictures, reads and cuts the song, plans, writes the scenes and prompts, and then shows you the plan; untick **Show me the plan first** and it makes the whole film. It stops with the reason when something is missing, and goes on from there.
+- **Added: change a finished plan by an instruction**, also after it is on the timeline.
 - **Fixed: LoRAs and models moved to another drive lost their details, and their trigger words could not be edited.** DEAS tied what it saved for a file to the drive and the file's place on it. Now size and modified time are enough. If the time changed too, the saved details are shown as *Not verified*, and Fetch or an edit reads the file once to check that its content is the same.
 - **Fixed: Fetch erased the saved CivitAI details of a model that CivitAI has deleted.** They stay, marked *No longer found on CivitAI*.
 - **Added: details from ComfyUI LoRA Manager.** Fetch and Scan Files read its `<name>.metadata.json` next to a model, so trigger words and CivitAI details of models CivitAI has deleted are taken over. DEAS never changes these files.

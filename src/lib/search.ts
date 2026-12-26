@@ -283,8 +283,8 @@ export const searchIndex: readonly SearchEntry[] = [
   { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.media.title', label: 'wizards.movie.everywhere', target: '[data-movie-media-everywhere-check]', aliases: ['wizard', 'movie', 'character consistency', 'same character', 'reference', 'every scene', 'main character', 'consistency'] },
   { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.media.title', label: 'wizards.movie.media.label', target: '[data-movie-media]', aliases: ['wizard', 'movie', 'forge label', 'picture label', 'custom', 'character', 'group', 'people', 'people & order', 'what to take', 'instructions', 'director'] },
   { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.media.title', label: 'wizards.movie.media.selectHint', target: '[data-movie-media]', aliases: ['wizard', 'movie', 'multi select', 'multiselect', 'select several', 'select all', 'bulk', 'batch', 'apply to all', 'several media', 'ctrl click', 'shift click'] },
-  { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.steps.film', label: 'wizards.movie.result.open', target: '[data-movie-section="make"]', aliases: ['wizard', 'movie', 'film', 'finished film', 'final video', 'watch', 'play', 'open film', 'result'] },
-  { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.steps.film', label: 'wizards.movie.result.reveal', target: '[data-movie-section="make"]', aliases: ['wizard', 'movie', 'film', 'show in folder', 'file manager', 'where is the film', 'output folder', 'reveal'] },
+  { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.steps.film', label: 'wizards.movie.result.open', target: '[data-movie-step-open="film"]', aliases: ['wizard', 'movie', 'film', 'finished film', 'final video', 'watch', 'play', 'open film', 'result'] },
+  { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.steps.film', label: 'wizards.movie.result.reveal', target: '[data-movie-step-open="film"]', aliases: ['wizard', 'movie', 'film', 'show in folder', 'file manager', 'where is the film', 'output folder', 'reveal'] },
   { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.music.title', label: 'wizards.movie.music.on', target: '[data-movie-music-on]', aliases: ['wizard', 'movie', 'music', 'add music', 'music on', 'music off', 'soundtrack', 'score', 'background music', 'optional music'] },
   { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.plan.title', label: 'wizards.movie.plan.wantedSeconds', target: '[data-movie-wanted-seconds]', aliases: ['wizard', 'movie', 'film length', 'track length', 'song length', 'music length', 'total length', 'duration', 'seconds', 'how long'] },
   { view: studio, studioTab: 'wizards', tab: 'wizards.title', section: 'wizards.movie.plan.title', label: 'wizards.movie.plan.wantedScenes', target: '[data-movie-wanted-scenes]', aliases: ['wizard', 'movie', 'number of scenes', 'scene count', 'how many scenes', 'shots'] },
@@ -655,6 +655,8 @@ export function revealTarget(target: string): RevealOutcome {
       delete card.dataset.revealOpen;
     }
   }
+  // A control in a closed step of Movie Maker, or behind its first question: Movie Maker opens the way to it.
+  if (element.closest('.movie-maker [hidden]')) flushSync(() => window.dispatchEvent(new CustomEvent('deas:reveal-movie', { detail: target })));
   if (element.closest('[hidden]')) return { state: 'missing' };
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     if (parent instanceof HTMLDetailsElement) parent.open = true;
