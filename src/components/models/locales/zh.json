@@ -18,6 +18,7 @@
   "modelMeta.unsupported": "此模型类别不支持编辑模型系列。",
   "modelMeta.help": "用户声明不代表已验证的检测结果，也不会添加加载器或管线支持。仅保存本地元数据。",
   "modelMeta.error": "无法保存模型元数据，请重试。",
+  "modelMeta.changed": "磁盘上的文件已更改。请刷新模型后重试。",
   "modelMeta.invalid": "无效的模型元数据会阻止生成。请重置或保存有效的模型系列。",
   "modelMeta.format": "当前加载器不支持此文件格式。"
 }

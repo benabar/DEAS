@@ -9,3 +9,9 @@ export function backendErrorText(error: unknown, t: (key: string, params?: Trans
  const status = message.match(/^BACKEND_HTTP_ERROR: .* returned HTTP (\d{3})\b/)?.[1];
  return status ? t('studio.backend.httpError', { status }) : t(message);
 }
+
+/** Why a Library edit was refused, after the general sentence. File system messages stay as they are: they name the fix. */
+export const modelEditError=(error:unknown,general:string,t:(key:string)=>string)=>{
+ const message=(error instanceof Error?error.message:String(error)).trim();
+ return `${general} ${/refresh models/i.test(message)||/^LoRA is not in/.test(message)?t('modelMeta.changed'):message}`.trim();
+};

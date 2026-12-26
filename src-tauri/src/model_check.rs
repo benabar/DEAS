@@ -49,7 +49,7 @@ pub(crate) fn describe(
     structural_integrity: Option<bool>,
 ) -> ModelCheck {
     let mut check = ModelCheck {
-        identity: if model.info.is_some() {
+        identity: if model.info.is_some() && !model.info_unverified {
             "sha256"
         } else {
             "unverified"
@@ -64,7 +64,7 @@ pub(crate) fn describe(
         evidence: vec![],
         reasons: vec![],
     };
-    if model.info.is_some() {
+    if model.info.is_some() && !model.info_unverified {
         check.evidence.push("sha256".into());
     }
     if header_family.is_some() {
@@ -179,6 +179,7 @@ mod tests {
             component: None,
             integrity: None,
             misplaced_all_in_one: false,
+            info_unverified: false,
         }
     }
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetSta
 import { isTauri } from '@tauri-apps/api/core';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nProvider';
+import { modelEditError } from '../../lib/backendErrors';
 import { writeModelFamily, type LocalModel } from '../../lib/models';
 import families from '../../families/builtin.json' with { type: 'json' };
 import './modelMetadata.css';
@@ -25,17 +26,17 @@ export function ModelMetadataTarget({model,children,actions=[]}:{model:LocalMode
  </span>;
 }
 export function ModelMetadataEditor({model,onClose}:{model:LocalModel;onClose:()=>void}) {
- const {t}=useI18n();const dialog=useRef<HTMLDialogElement>(null);const live=useRef(false);const lock=useRef(false);const [busy,setBusy]=useState(false);const [error,setError]=useState(false);const [family,setFamily]=useState(model.familyOverride??model.detectedFamily??'');
+ const {t}=useI18n();const dialog=useRef<HTMLDialogElement>(null);const live=useRef(false);const lock=useRef(false);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [family,setFamily]=useState(model.familyOverride??model.detectedFamily??'');
  const supported=['checkpoints','diffusion_models','unet','loras'].includes(model.category);const native=isTauri();
  useEffect(()=>{live.current=true;dialog.current?.showModal();return()=>{live.current=false;};},[]);
  const label=(id?:string)=>families.find(f=>f.id===id)?.name??id??t('modelMeta.unknown');
- const save=async(value:string|null)=>{if(lock.current||!supported||!native)return;lock.current=true;setBusy(true);setError(false);try{const updated=await writeModelFamily(model.path,value);if(live.current&&updated.path===model.path){publishModelFamily(updated);onClose();}}catch{if(live.current)setError(true);}finally{lock.current=false;if(live.current)setBusy(false);}};
+ const save=async(value:string|null)=>{if(lock.current||!supported||!native)return;lock.current=true;setBusy(true);setError('');try{const updated=await writeModelFamily(model.path,value);if(live.current&&updated.path===model.path){publishModelFamily(updated);onClose();}}catch(reason){if(live.current)setError(modelEditError(reason,t('modelMeta.error'),t));}finally{lock.current=false;if(live.current)setBusy(false);}};
  return <dialog ref={dialog} className="model-meta-dialog" aria-label={t('modelMeta.title')} onCancel={e=>{e.preventDefault();if(!busy)onClose();}} onContextMenu={e=>e.stopPropagation()}>
  <h2>{t('modelMeta.title')}</h2><dl><dt>{t('modelMeta.filename')}</dt><dd>{model.name}</dd><dt>{t('modelMeta.path')}</dt><dd>{model.path}</dd><dt>{t('modelMeta.detected')}</dt><dd>{label(model.detectedFamily)}</dd>{model.familyEvidence&&<><dt>{t('modelMeta.evidence')}</dt><dd data-model-family-evidence={model.familyEvidence}>{t(`modelMeta.evidence.${model.familyEvidence}`)}</dd></>}<dt>{t('modelMeta.declared')}</dt><dd>{model.familyOverride?label(model.familyOverride):t('modelMeta.none')}</dd></dl>
  {model.metadataError&&<p role="alert">{t('modelMeta.invalid')}</p>}
  {!supported&&<p role="status">{t('modelMeta.unsupported')}</p>}
  <label>{t('modelMeta.family')}<select aria-label={t('modelMeta.family')} value={family} disabled={busy||!supported||!native} onChange={e=>setFamily(e.target.value)}><option value="">{t('modelMeta.unknown')}</option>{families.filter(f=>['checkpoint','diffusion'].includes(f.loader)&&(model.category!=='loras'||f.lora.length>0)).map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
- <p>{t('modelMeta.help')}</p>{error&&<p role="alert">{t('modelMeta.error')}</p>}
+ <p>{t('modelMeta.help')}</p>{error&&<p role="alert">{error}</p>}
  <div className="model-meta-actions"><button type="button" disabled={busy||!supported||!native||!family} onClick={()=>void save(family)}>{t('modelMeta.save')}</button><button type="button" disabled={busy||!supported||!native} onClick={()=>void save(null)}>{t('modelMeta.reset')}</button><button type="button" disabled={busy} onClick={onClose}>{t('modelMeta.cancel')}</button></div>
  </dialog>;
 }

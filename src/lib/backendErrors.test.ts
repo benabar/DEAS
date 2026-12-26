@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { bundledCatalog } from '../i18n/I18nProvider';
 import { translate } from './i18n';
-import { backendErrorText } from './backendErrors';
+import { backendErrorText, modelEditError } from './backendErrors';
 
 it.each(['en','de','fr','ja','ru','tr','zh'])('localizes backend failures without exposing transport URLs (%s)', locale => {
  const t = (key: string, params?: Record<string, string|number>) => translate(bundledCatalog,locale,key,params);
@@ -20,4 +20,11 @@ it('does not relabel authentication, validation or execution failures as an unav
  for (const message of ['object_info returned invalid JSON','Unknown checkpoint','HTTP_ERROR: forbidden','BACKEND_HTTP_ERROR: malformed status','Native job request failed; execution may be unknown']) {
   expect(backendErrorText(new Error(message),t)).toBe(message);
  }
+});
+
+it('names why a model edit was refused',()=>{
+ const t=(key:string)=>translate(bundledCatalog,'en',key);
+ const general=t('modelMeta.error');
+ expect(modelEditError('LoRA moved or changed. Refresh models before trying again',general,t)).toBe(`${general} ${t('modelMeta.changed')}`);
+ expect(modelEditError(new Error('DEAS cannot write into /models; fix it with: chmod'),general,t)).toBe(`${general} DEAS cannot write into /models; fix it with: chmod`);
 });

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { hasVideoCover, ModelPreview } from '../../components/models/ModelPreview';
 import { useI18n } from '../../i18n/I18nProvider';
+import { modelEditError } from '../../lib/backendErrors';
 import { modelTriggerWords, type LocalModel, type LoraEdit } from '../../lib/models';
 import { reportLibraryError } from './libraryDiagnostics';
 
@@ -30,15 +31,15 @@ export function LibraryTriggerWords({model,copy,copied,onEdit,disabled}:{model:L
  const {t}=useI18n();
  const [draft,setDraft]=useState<string|null>(null);
  const [saving,setSaving]=useState(false);
- const [error,setError]=useState(false);
+ const [error,setError]=useState('');
  const words=modelTriggerWords(model);
  const pending=draft===null?[]:[...new Set(draft.split(/\r?\n/).map(word=>word.trim()).filter(Boolean))];
  const valid=pending.length<=50&&pending.every(word=>[...word].length<=200&&!/\p{Cc}/u.test(word));
  const save=async()=>{
   if(!onEdit||!valid)return;
-  setError(false);setSaving(true);
+  setError('');setSaving(true);
   try{await onEdit({kind:'triggerWords',words:pending});setDraft(null);}
-  catch{setError(true);}
+  catch(reason){setError(modelEditError(reason,t('modelMeta.error'),t));}
   finally{setSaving(false);}
  };
  if(!onEdit&&!words.length)return null;
@@ -47,17 +48,17 @@ export function LibraryTriggerWords({model,copy,copied,onEdit,disabled}:{model:L
    <h4>{t('downloads.installed.words')}</h4>
    <div className="library-lora-actions">
     {words.length>0&&<button type="button" onClick={()=>void copy(words.join(', '),'words')}>{copied==='words'?t('library.copied'):t('library.copyAll')}</button>}
-    {onEdit&&draft===null&&<button type="button" data-library-lora-triggers disabled={disabled} onClick={()=>{setError(false);setDraft(words.join('\n'));}}>{t('library.editTriggerWords')}</button>}
+    {onEdit&&draft===null&&<button type="button" data-library-lora-triggers disabled={disabled} onClick={()=>{setError('');setDraft(words.join('\n'));}}>{t('library.editTriggerWords')}</button>}
    </div>
   </div>
   {draft===null?<div className="library-trigger-words">{words.map((word,i)=><button type="button" key={`${word}-${i}`} onClick={()=>void copy(word,`word-${i}`)}>{copied===`word-${i}`?'✓ ':''}{word}</button>)}</div>:<>
    <label>{t('library.triggerWordsHint')}<textarea value={draft} maxLength={11000} disabled={saving} onChange={event=>setDraft(event.currentTarget.value)} rows={4}/></label>
    <div className="library-lora-actions">
     <button className="action-button" type="button" disabled={!valid||disabled||saving} onClick={()=>void save()}>{t('modelMeta.save')}</button>
-    <button className="action-button" type="button" disabled={saving} onClick={()=>{setDraft(null);setError(false);}}>{t('modelMeta.cancel')}</button>
+    <button className="action-button" type="button" disabled={saving} onClick={()=>{setDraft(null);setError('');}}>{t('modelMeta.cancel')}</button>
    </div>
   </>}
-  {error&&<p role="alert">{t('modelMeta.error')}</p>}
+  {error&&<p role="alert">{error}</p>}
  </section>;
 }
 

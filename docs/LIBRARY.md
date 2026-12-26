@@ -172,6 +172,20 @@ the version that lists this file's hash, otherwise the newest version. A link is
 as your choice: later lookups that find nothing keep it, and a real hash match replaces
 it.
 
+A model that CivitAI has deleted keeps the details of an earlier fetch. The panel then
+says *No longer found on CivitAI · last checked*.
+
+### Moved and replaced files
+
+DEAS recognises a file it has saved details for by its size and modified time, so moving
+a library to another drive, or using that drive on Windows and Linux, keeps everything.
+When only the time differs (some copy tools set a new one), the details are shown as
+**Saved details: Not verified** and are not used to decide the model family. **Fetch** or
+**Edit trigger words** then reads the file once: with the same SHA-256 everything stays,
+otherwise it is another file and starts without the old details. Listing never hashes.
+A different file with the same name, size and time would be shown with the old details;
+**Fetch** also reads files whose place changed, and so corrects that.
+
 ### Scan Files (Installed)
 
 Choose **All**, **Models** (all non-LoRA folders, including VAEs/encoders) or **LoRAs**, then **Scan Files**. DEAS asks which files to scan: **Only without metadata** skips every file that already has a found CivitAI record and looks up new files, changed files and earlier CivitAI misses; **Full scan (all files)** re-checks every listed file in the scope; **Cancel** starts nothing. Either choice explicitly starts one native background task for the configured models root. A full scan can take a long time: model files are hashed and CivitAI is queried sequentially using the existing per-file metadata path. Hashing reads each file in 8 MiB slices, which measured 2,253 MiB/s here (a 24.4 GB model hashed in 10.32 s, digest identical to the one already cached); the ignored `hash_throughput_reference` test re-measures that rate against the largest model under the fixed path `F:\models` and skips itself when that drive is not mounted. A configured CivitAI token is used; otherwise lookup is anonymous. Valid cached hashes are reused, and metadata is safely written beside each model as `<file>.deas.json`; model contents are never modified.

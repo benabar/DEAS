@@ -18,6 +18,7 @@
   "modelMeta.unsupported": "Für diese Modellkategorie wird die Familienbearbeitung nicht unterstützt.",
   "modelMeta.help": "Eine Deklaration ist keine bestätigte Erkennung und ergänzt keine Loader- oder Pipeline-Unterstützung. Es werden nur lokale Metadaten gespeichert.",
   "modelMeta.error": "Modellmetadaten konnten nicht gespeichert werden. Erneut versuchen.",
+  "modelMeta.changed": "Die Datei hat sich auf dem Datenträger geändert. Modelle aktualisieren und dann erneut versuchen.",
   "modelMeta.invalid": "Ungültige Modellmetadaten blockieren die Generierung. Zurücksetzen oder eine gültige Familie speichern.",
   "modelMeta.format": "Dieses Dateiformat wird vom aktuellen Loader nicht unterstützt."
 }

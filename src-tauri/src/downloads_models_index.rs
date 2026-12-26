@@ -72,6 +72,8 @@ struct SnapshotDetails {
     integrity: Option<String>,
     #[serde(default)]
     misplaced_all_in_one: bool,
+    #[serde(default)]
+    info_unverified: bool,
 }
 
 impl SnapshotModel {
@@ -808,6 +810,7 @@ mod tests {
                     component: component.map(str::to_string),
                     integrity: None,
                     misplaced_all_in_one: false,
+                    info_unverified: false,
                 },
             }
         };

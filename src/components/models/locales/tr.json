@@ -18,6 +18,7 @@
   "modelMeta.unsupported": "Bu model kategorisi için aile düzenleme desteklenmiyor.",
   "modelMeta.help": "Bir beyan doğrulanmış algılama değildir ve yükleyici veya işlem hattı desteği eklemez. Yalnızca yerel meta veriler kaydedilir.",
   "modelMeta.error": "Model meta verileri kaydedilemedi. Tekrar deneyin.",
+  "modelMeta.changed": "Dosya diskte değişti. Modelleri yenileyip tekrar deneyin.",
   "modelMeta.invalid": "Geçersiz model meta verileri üretimi engeller. Sıfırlayın veya geçerli bir aile kaydedin.",
   "modelMeta.format": "Bu dosya biçimi mevcut yükleyici tarafından desteklenmiyor."
 }

@@ -614,6 +614,15 @@ it('Scan Files can scan only the files without metadata in the chosen scope',asy
  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('native_model_scan_start',{root:'/env/ComfyUI/models',scope:'loras',authenticated:false,missingOnly:true}));
  expect(vi.mocked(invoke).mock.calls.filter(([c])=>c==='native_model_scan_start')).toHaveLength(1);
 });
+it('marks details of a deleted model and details not verified for the present file',async()=>{
+ const local={category:'loras',name:'moved.safetensors',path:'/env/ComfyUI/models/loras/moved.safetensors',size:5,infoUnverified:true,info:{sha256:'ab12',size:5,fetchedAt:1767225600,civitai:{modelId:5,versionId:49,name:'Deleted LoRA',version:'v1',modelType:'LORA',category:'loras',nsfw:false,trainedWords:['word'],gone:true}}};
+ vi.mocked(invoke).mockImplementation(async c=>c==='native_download_catalog'?catalog:c==='native_models_scan'?[local]:c==='native_auth_status'?[]:c==='native_model_scan_status'?{id:'',state:'idle'}:null);
+ render(<I18nProvider><DownloadPanel embedded installTarget="/env"/></I18nProvider>);
+ await screen.findByRole('tab',{name:'Models'});tab('Installed');
+ fireEvent.click(await screen.findByRole('button',{name:'moved.safetensors'}));
+ expect(document.querySelector('[data-civitai-gone]')?.textContent).toMatch(/^No longer found on CivitAI/);
+ expect(document.querySelector('[data-info-unverified]')?.textContent).toMatch(/^Not verified/);
+});
 it('shows when a lookup missed and links the file to a pasted CivitAI page',async()=>{
  const local={category:'loras',name:'MiniMaxH3/edited.safetensors',path:'/env/ComfyUI/models/loras/MiniMaxH3/edited.safetensors',size:5,info:{sha256:'ab12',size:5,fetchedAt:1767225600,civitai:null}};
  const linked={...local,info:{...local.info,civitai:{modelId:5,versionId:49,name:'Linked LoRA',version:'v1',modelType:'LORA',category:'loras',base:'MiniMax H3',nsfw:false,trainedWords:[],matchedBy:'manual'}}};

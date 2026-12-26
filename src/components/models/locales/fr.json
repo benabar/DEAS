@@ -18,6 +18,7 @@
   "modelMeta.unsupported": "La modification de famille n’est pas prise en charge pour cette catégorie de modèle.",
   "modelMeta.help": "Une déclaration n’est pas une détection vérifiée et n’ajoute aucun chargeur ni pipeline. Seules les métadonnées locales sont enregistrées.",
   "modelMeta.error": "Impossible d’enregistrer les métadonnées du modèle. Réessayez.",
+  "modelMeta.changed": "Le fichier a changé sur le disque. Actualisez les modèles, puis réessayez.",
   "modelMeta.invalid": "Les métadonnées invalides bloquent la génération. Rétablissez la détection ou enregistrez une famille valide.",
   "modelMeta.format": "Ce format de fichier n’est pas pris en charge par le chargeur actuel."
 }

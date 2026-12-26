@@ -52,6 +52,21 @@ struct SourceFingerprint {
     modified_nanos: u32,
 }
 
+impl SourceFingerprint {
+    /// Same file as when a sidecar was saved: size and modified time only. Device, file ID and
+    /// platform describe where a file is, and change when it moves to another drive. The full
+    /// comparison (`==`) stays for "did anything swap this file while we worked on it".
+    fn same_saved(&self, saved: &Self) -> bool {
+        const NANOS: i128 = 1_000_000_000;
+        let nanos = |s: &Self| i128::from(s.modified_secs) * NANOS + i128::from(s.modified_nanos);
+        let difference = (nanos(self) - nanos(saved)).abs();
+        // FAT and exFAT keep 2 s and 10 ms steps, some copy tools whole milliseconds; NTFS 100 ns.
+        let rounded = |s: &Self| s.modified_nanos.is_multiple_of(1_000_000);
+        self.size == saved.size
+            && (difference < 1_000 || difference <= 2 * NANOS && (rounded(self) || rounded(saved)))
+    }
+}
+
 fn file_identity(file: &File) -> Result<(u64, [u8; 16], u64), String> {
     #[cfg(target_os = "linux")]
     {
@@ -518,6 +533,9 @@ pub struct CivitaiInfo {
     /// How the file was tied to this version; absent = full-file SHA-256 (also legacy sidecars).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched_by: Option<CivitaiMatch>,
+    /// CivitAI answered "unknown" at the last fetch; the details are from an earlier one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -578,10 +596,35 @@ impl CachedMetadata {
         }
     }
 
-    /// Same file by stamp, or same content by hash. Without a hash only the size can tell.
+    /// Saved for this file, by size and modified time.
+    fn saved_for(&self, stamp: &SourceFingerprint) -> bool {
+        self.source.as_ref().is_some_and(|s| stamp.same_saved(s))
+    }
+
+    /// Same content by hash. Without a saved hash only the size can tell.
     fn describes(&self, stamp: &SourceFingerprint, sha256: &str) -> bool {
-        self.source.as_ref() == Some(stamp)
-            || self.size == stamp.size && self.sha256.as_deref().is_none_or(|own| own == sha256)
+        self.size == stamp.size && self.sha256.as_deref().is_none_or(|own| own == sha256)
+    }
+
+    /// What is known about this file, bound to its present stamp. A file with another modified
+    /// time is read once to compare its content; another file under the same name starts empty.
+    fn rebound(saved: Option<&Self>, source: &mut Source) -> Result<Self, String> {
+        let Some(saved) = saved.filter(|c| c.size == source.stamp.size) else {
+            return Ok(Self::declaration(&source.stamp));
+        };
+        let known = saved.saved_for(&source.stamp)
+            || match &saved.sha256 {
+                Some(sha256) => source.hash()? == *sha256,
+                None => true, // Only typed values, and nothing to compare but the size.
+            };
+        Ok(if known {
+            Self {
+                source: Some(source.stamp.clone()),
+                ..saved.clone()
+            }
+        } else {
+            Self::declaration(&source.stamp)
+        })
     }
 
     fn declaration(stamp: &SourceFingerprint) -> Self {
@@ -595,15 +638,6 @@ impl CachedMetadata {
             trigger_words: None,
             autov3: None,
         }
-    }
-
-    /// Holds something the person entered by hand.
-    fn typed(&self) -> bool {
-        self.trigger_words.is_some()
-            || self
-                .civitai
-                .as_ref()
-                .is_some_and(|c| c.matched_by == Some(CivitaiMatch::Manual))
     }
 
     fn model_info(&self) -> Option<ModelInfo> {
@@ -666,6 +700,10 @@ pub struct LocalModel {
     pub path: String,
     pub size: u64,
     pub info: Option<ModelInfo>,
+    /// `info` and `trigger_words` were saved for a file of the same size but another modified
+    /// time. They are shown, never used as evidence; Fetch or an edit compares the content.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub info_unverified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trigger_words: Option<Vec<String>>,
     /// Architecture family from `crate::model_families` (header or CivitAI base); absent = unknown.
@@ -716,7 +754,7 @@ fn read_info_from_source(source: &Source) -> Option<ModelInfo> {
         .cache(&format!("{}{SIDECAR}", source.name))
         .ok()??;
     source.verify().ok()?;
-    (info.source.as_ref() == Some(&source.stamp))
+    info.saved_for(&source.stamp)
         .then(|| info.model_info())
         .flatten()
 }
@@ -811,21 +849,26 @@ fn validate_info(info: &ModelInfo) -> Result<(), String> {
     Ok(())
 }
 
-fn checked_metadata(category: &str, path: &Path) -> Result<Option<CachedMetadata>, String> {
+/// The sidecar and whether it was saved for the present file. One saved for a file of another
+/// size is left out; one with another modified time is returned as not verified.
+fn checked_metadata(category: &str, path: &Path) -> Result<Option<(CachedMetadata, bool)>, String> {
     let source = Source::open(path)?;
     let cache = source.dir.cache(&format!("{}{SIDECAR}", source.name))?;
     source.verify()?;
     if let Some((_, cache)) = &cache {
         if let Some(family) = &cache.family_override {
             crate::model_families::validate_override(category, family)?;
-            if cache.source.as_ref() != Some(&source.stamp) {
+            if cache.size != source.stamp.size || cache.source.is_none() {
                 return Err("Family declaration belongs to a replaced or modified model".into());
             }
         }
     }
     Ok(cache
-        .filter(|(_, c)| c.source.as_ref() == Some(&source.stamp))
-        .map(|(_, c)| c))
+        .filter(|(_, c)| c.size == source.stamp.size && c.source.is_some())
+        .map(|(_, c)| {
+            let verified = c.saved_for(&source.stamp);
+            (c, verified)
+        }))
 }
 
 /// Resolve only the owned backend's registered namespace, in backend search order.
@@ -1129,19 +1172,26 @@ fn describe(category: &str, base: &Path, path: &Path) -> Result<LocalModel, Stri
         .metadata()
         .map_err(|e| format!("{shown}: {e}"))?;
     let metadata = checked_metadata(category, path);
+    // A declared family decides what runs, so it needs a verified file.
     let metadata_error = metadata
         .as_ref()
-        .err()
-        .map(|_| "Invalid or stale model metadata; repair the sidecar before execution".to_owned());
-    let cache = metadata.ok().flatten();
-    let info = cache.as_ref().and_then(CachedMetadata::model_info);
+        .map_or(true, |m| {
+            m.as_ref()
+                .is_some_and(|(c, verified)| !verified && c.family_override.is_some())
+        })
+        .then(|| "Invalid or stale model metadata; repair the sidecar before execution".to_owned());
+    let (cache, verified) = metadata.ok().flatten().unzip();
+    let info_unverified = verified == Some(false);
+    let shown_info = cache.as_ref().and_then(CachedMetadata::model_info);
     let trigger_words = cache.as_ref().and_then(|c| c.trigger_words.clone());
+    // Only a verified record is evidence for the family.
+    let cache = cache.filter(|_| !info_unverified);
+    let info = shown_info.as_ref().filter(|_| !info_unverified);
     let family_override = cache.as_ref().and_then(|c| c.family_override.clone());
     let (detected_family, family_evidence) = crate::model_families::detect_with_evidence(
         category,
         &header_path,
-        info.as_ref()
-            .and_then(|i| i.civitai.as_ref()?.base.as_deref()),
+        info.and_then(|i| i.civitai.as_ref()?.base.as_deref()),
     );
     let family = if metadata_error.is_some() {
         None
@@ -1165,10 +1215,10 @@ fn describe(category: &str, base: &Path, path: &Path) -> Result<LocalModel, Stri
             .is_some_and(crate::model_families::runs_whole_or_split)
         && crate::model_families::checkpoint_has_companions(&header_path);
     source.verify()?;
-    if let Some(cache) = &cache {
+    if cache.is_some() {
         let current = Source::open(path)?;
         current.verify()?;
-        if cache.source.as_ref() != Some(&current.stamp) || cache.size != meta.len() {
+        if current.stamp != source.stamp {
             return Err("Model changed during scan".into());
         }
     }
@@ -1178,7 +1228,6 @@ fn describe(category: &str, base: &Path, path: &Path) -> Result<LocalModel, Stri
         .filter(|_| header_evidence != Some(crate::model_families::FamilyEvidence::Unresolved));
     // Reuse the base classifier without reinterpreting a provider label as a header.
     let provider_family = info
-        .as_ref()
         .and_then(|i| i.civitai.as_ref()?.base.as_deref())
         .and_then(|base| crate::model_families::from_base(category, base));
     source.verify()?;
@@ -1192,7 +1241,8 @@ fn describe(category: &str, base: &Path, path: &Path) -> Result<LocalModel, Stri
             .to_string_lossy()
             .into_owned(),
         size: meta.len(),
-        info,
+        info: shown_info,
+        info_unverified,
         trigger_words,
         component,
         family,
@@ -1477,6 +1527,7 @@ pub(super) fn civitai_info(v: &Value) -> Result<CivitaiInfo, String> {
             .and_then(|images| images.iter().find_map(|i| settings(i.get("meta")?))),
         examples: model_examples(v),
         matched_by: None,
+        gone: false,
     })
 }
 
@@ -1549,20 +1600,31 @@ fn prepare(model_path: &Path) -> Result<Prepared, String> {
     let family_override = cache.as_ref().and_then(|(_, c)| c.family_override.clone());
     if let Some(family) = &family_override {
         crate::model_families::validate_override(model_category(model_path)?.0, family)?;
-        if cache.as_ref().and_then(|(_, c)| c.source.as_ref()) != Some(&source.stamp) {
-            return Err("Stale family declaration; sidecar repair required".into());
-        }
     }
     let expected = cache.as_ref().map(|(stamp, _)| stamp.clone());
     let current = cache.map(|(_, c)| c);
+    // Stricter than the listing: a fetch hashes whenever anything about the file differs, so it
+    // also settles the rare other file with the same name, size and modified time.
+    let exact = current
+        .as_ref()
+        .is_some_and(|c| c.source.as_ref() == Some(&source.stamp));
     let sha256 = match current
         .as_ref()
-        .filter(|c| c.source.as_ref() == Some(&source.stamp))
+        .filter(|_| exact)
         .and_then(|c| c.sha256.clone())
     {
         Some(sha256) => sha256,
         None => source.hash()?,
     };
+    // A declared family decides what runs: a size alone does not carry it to another file.
+    if family_override.is_some()
+        && !current.as_ref().is_some_and(|c| match &c.sha256 {
+            Some(own) => *own == sha256,
+            None => c.saved_for(&source.stamp),
+        })
+    {
+        return Err("Stale family declaration; sidecar repair required".into());
+    }
     // A copied or moved file has a new stamp but the same content: what is known about it, and
     // what the person typed for it, stays.
     let current = current.filter(|c| c.describes(&source.stamp, &sha256));
@@ -1709,7 +1771,7 @@ async fn identify_version(
 
 /// Hash an owned verified handle off the executor, look up CivitAI, then revalidate
 /// the source and optimistic cache snapshot before publication. 404 means unknown; a
-/// miss keeps an explicit user link.
+/// miss keeps what is already saved for this content: CivitAI deletes models.
 pub async fn fetch(
     p: &Provider,
     path: PathBuf,
@@ -1729,7 +1791,11 @@ pub async fn fetch(
             .current
             .as_ref()
             .and_then(|c| c.civitai.clone())
-            .filter(|c| c.matched_by == Some(CivitaiMatch::Manual)),
+            .map(|mut c| {
+                // A hand-made link never was a hash match, so a miss says nothing about it.
+                c.gone = c.matched_by != Some(CivitaiMatch::Manual);
+                c
+            }),
     };
     complete(
         &client,
@@ -1962,25 +2028,7 @@ fn write_family(path: &Path, family: Option<&str>) -> Result<LocalModel, String>
             }
         }
     }
-    let mut cache = match old.as_ref().map(|(_, c)| c) {
-        Some(c) if c.source.as_ref() == Some(&source.stamp) => c.clone(),
-        // Moved or copied since: read the file once rather than drop what the person typed.
-        Some(c) if c.typed() && c.size == source.stamp.size => {
-            let sha256 = match c.sha256 {
-                Some(_) => source.hash()?,
-                None => String::new(),
-            };
-            if c.describes(&source.stamp, &sha256) {
-                CachedMetadata {
-                    source: Some(source.stamp.clone()),
-                    ..c.clone()
-                }
-            } else {
-                CachedMetadata::declaration(&source.stamp)
-            }
-        }
-        _ => CachedMetadata::declaration(&source.stamp),
-    };
+    let mut cache = CachedMetadata::rebound(old.as_ref().map(|(_, c)| c), &mut source)?;
     cache.family_override = family.map(str::to_owned);
     publish_cache(&source, &old.map(|(stamp, _)| stamp), &cache, || {})?;
     let model = describe(category, base, path)?;
@@ -2052,8 +2100,8 @@ fn edit_lora(
     let (indexed_category, stamp) = members
         .get(path)
         .ok_or("LoRA is not in the Library index")?;
-    let source = Source::open(path)?;
-    if indexed_category != category || &source.stamp != stamp {
+    let mut source = Source::open(path)?;
+    if indexed_category != category || !source.stamp.same_saved(stamp) {
         return Err("LoRA moved or changed. Refresh models before trying again".into());
     }
     match edit {
@@ -2061,11 +2109,16 @@ fn edit_lora(
             validate_trigger_words(&words)?;
             let old = source.dir.cache(&format!("{}{SIDECAR}", source.name))?;
             let expected = old.as_ref().map(|(stamp, _)| stamp.clone());
-            let mut cache = match old {
-                Some((_, cache)) if cache.source.as_ref() == Some(&source.stamp) => cache,
-                Some(_) => return Err("Model metadata changed. Refresh it before editing".into()),
-                None => CachedMetadata::declaration(&source.stamp),
-            };
+            let family = old.as_ref().and_then(|(_, c)| c.family_override.clone());
+            let mut cache = CachedMetadata::rebound(old.as_ref().map(|(_, c)| c), &mut source)?;
+            // Without a hash a size alone does not carry a declared family to this file.
+            if family.is_some()
+                && !old
+                    .as_ref()
+                    .is_some_and(|(_, c)| c.sha256.is_some() || c.saved_for(&source.stamp))
+            {
+                cache.family_override = None;
+            }
             cache.trigger_words = Some(words);
             publish_cache(&source, &expected, &cache, || {})?;
         }
@@ -2917,13 +2970,14 @@ mod tests {
             .unwrap()
             .iter()
             .any(|r| r["code"] == "conflict"));
-        let replacement = path.with_extension("new");
-        std::fs::copy(&path, &replacement).unwrap();
-        std::fs::rename(replacement, &path).unwrap();
+        restamp(&path, 1_000);
         let row = serde_json::to_value(scan(root.path()).unwrap().remove(0)).unwrap();
         assert_eq!(row["check"]["identity"], "unverified");
         assert_eq!(row["check"]["availability"], "available");
-        assert!(row["info"].is_null());
+        // The saved record is shown, but no longer counts as evidence.
+        assert_eq!(row["infoUnverified"], true);
+        assert_eq!(row["info"]["civitai"]["name"], "fixture");
+        assert_ne!(row["check"]["compatibility"], "blocked");
     }
 
     fn family_fixture(category: &str) -> (tempfile::TempDir, PathBuf) {
@@ -3247,9 +3301,7 @@ mod tests {
             assert_eq!(scan(root.path()).unwrap()[0], reset);
         }
         write_family(&path, Some("ace-step-1-5-turbo")).unwrap();
-        let replacement = path.with_extension("new");
-        std::fs::copy(&path, &replacement).unwrap();
-        std::fs::rename(replacement, &path).unwrap();
+        restamp(&path, 1_000);
         let stale = scan(root.path()).unwrap().remove(0);
         assert!(stale.metadata_error.is_some());
         assert!(stale.family.is_none());
@@ -3289,9 +3341,7 @@ mod tests {
         let (root, path) = family_fixture("checkpoints");
         write_family(&path, Some("anima")).unwrap();
         let old = std::fs::read(sidecar(&path)).unwrap();
-        let replacement = path.with_extension("new");
-        std::fs::copy(&path, &replacement).unwrap();
-        std::fs::rename(replacement, &path).unwrap();
+        restamp(&path, 1_000);
         let model = scan(root.path()).unwrap().remove(0);
         assert!(model.metadata_error.is_some());
         assert!(model.family.is_none());
@@ -3841,6 +3891,128 @@ mod tests {
         }
     }
 
+    #[test]
+    fn saved_stamps_ignore_the_place_and_accept_rounded_times() {
+        let stamp = |secs, nanos| SourceFingerprint {
+            platform: "linux".into(),
+            device: 1,
+            file_id: [1; 16],
+            size: 5,
+            modified_secs: secs,
+            modified_nanos: nanos,
+        };
+        let saved = stamp(1_000, 123_456_789);
+        let mut moved = saved.clone();
+        moved.platform = "windows".into();
+        moved.device = 9;
+        moved.file_id = [9; 16];
+        assert_ne!(moved, saved);
+        assert!(moved.same_saved(&saved));
+        for (secs, nanos) in [(1_000, 123_456_700), (1_000, 120_000_000), (1_002, 0)] {
+            assert!(stamp(secs, nanos).same_saved(&saved), "{secs}.{nanos}");
+            assert!(saved.same_saved(&stamp(secs, nanos)), "{secs}.{nanos}");
+        }
+        // Close together but exact on both sides: written twice, not rounded.
+        assert!(!stamp(1_000, 923_456_789).same_saved(&saved));
+        assert!(!stamp(1_003, 0).same_saved(&saved));
+        moved.size = 6;
+        assert!(!moved.same_saved(&saved));
+    }
+
+    /// `mv` or `cp -p` to another drive: another file ID, same content and modified time.
+    fn relocate(path: &Path) {
+        let before = Source::open(path).unwrap().stamp;
+        let modified = std::fs::metadata(path).unwrap().modified().unwrap();
+        let copy = path.with_extension("moved");
+        std::fs::copy(path, &copy).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&copy).unwrap();
+        file.set_modified(modified).unwrap();
+        drop(file);
+        std::fs::rename(copy, path).unwrap();
+        assert_ne!(Source::open(path).unwrap().stamp, before);
+    }
+
+    #[tokio::test]
+    async fn a_moved_lora_keeps_its_details_and_can_be_edited() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("models");
+        let directory = fixture.path().join("index");
+        std::fs::create_dir_all(root.join("loras")).unwrap();
+        let path = root.join("loras/a.pt");
+        std::fs::write(&path, b"model").unwrap();
+        let mut info = fixture_info(&path);
+        info.civitai = Some(serde_json::from_value(serde_json::json!({"modelId":1,"versionId":2,"name":"Fixture","version":"v1","modelType":"LORA","category":"loras","nsfw":false,"trainedWords":["old"]})).unwrap());
+        write_info(&path, &info);
+        write_family(&path, Some("sdxl")).unwrap();
+        let edit = |word: &str| {
+            let words = vec![word.to_owned()];
+            edit_lora(&directory, &root, &path, LoraEdit::TriggerWords { words })
+        };
+        index::load(&directory, vec![root.clone()], true).unwrap();
+
+        // Same modified time: nothing is lost and nothing is read again, not even by an old index.
+        relocate(&path);
+        let hashes = HASH_READS.with(|n| n.get());
+        let model = scan(&root).unwrap().remove(0);
+        assert!(!model.info_unverified && model.metadata_error.is_none());
+        assert_eq!(model.family_override.as_deref(), Some("sdxl"));
+        assert_eq!(model.info.unwrap().civitai, info.civitai);
+        assert_eq!(
+            edit("first").unwrap().trigger_words,
+            Some(vec!["first".into()])
+        );
+        assert_eq!(HASH_READS.with(|n| n.get()), hashes);
+
+        // Another modified time: shown as not verified, then settled by one read on the edit.
+        restamp(&path, 1_000);
+        index::load(&directory, vec![root.clone()], true).unwrap();
+        let model = scan(&root).unwrap().remove(0);
+        assert!(model.info_unverified && model.info.is_some());
+        assert!(
+            model.metadata_error.is_some(),
+            "a declared family is not used"
+        );
+        let model = edit("second").unwrap();
+        assert_eq!(HASH_READS.with(|n| n.get()), hashes + 1);
+        assert!(!model.info_unverified && model.metadata_error.is_none());
+        assert_eq!(model.info.unwrap().civitai, info.civitai);
+        assert_eq!(model.family_override.as_deref(), Some("sdxl"));
+
+        // A fetch repairs it as well.
+        restamp(&path, 2_000);
+        let model = fetch_fixture(&path, || {}).await.unwrap();
+        assert!(!model.info_unverified && model.metadata_error.is_none());
+        assert_eq!(model.family_override.as_deref(), Some("sdxl"));
+
+        // Another file of the same name and size inherits only what is typed now.
+        std::fs::write(&path, b"other").unwrap();
+        restamp(&path, 3_000);
+        index::load(&directory, vec![root.clone()], true).unwrap();
+        let model = edit("third").unwrap();
+        assert_eq!(model.trigger_words, Some(vec!["third".into()]));
+        assert!(model.info.is_none() && model.family_override.is_none());
+    }
+
+    #[tokio::test]
+    async fn details_of_a_model_deleted_on_civitai_are_kept_and_marked() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("loras")).unwrap();
+        let path = root.path().join("loras/a.pt");
+        std::fs::write(&path, b"model").unwrap();
+        let mut info = fixture_info(&path);
+        info.civitai = Some(serde_json::from_value(serde_json::json!({"modelId":1,"versionId":2,"name":"Fixture","creator":"maker","version":"v1","modelType":"LORA","category":"loras","nsfw":false,"trainedWords":["kept"]})).unwrap());
+        write_info(&path, &info);
+        let model = fetch_fixture(&path, || {}).await.unwrap();
+        let kept = model.info.unwrap().civitai.unwrap();
+        assert!(kept.gone);
+        assert_eq!(kept.trained_words, ["kept"]);
+        // Another file under that name does not inherit them.
+        std::fs::write(&path, b"other").unwrap();
+        restamp(&path, 1_000);
+        let model = fetch_fixture(&path, || {}).await.unwrap();
+        assert!(model.info.unwrap().civitai.is_none());
+    }
+
     async fn fetch_fixture(
         path: &Path,
         before_reply: impl FnOnce() + Send + 'static,
@@ -3990,7 +4162,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
-    async fn same_size_replacement_invalidates_scan_and_refresh() {
+    async fn fetch_hashes_a_replacement_the_listing_cannot_tell_apart() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("loras");
         std::fs::create_dir(&dir).unwrap();
@@ -3999,7 +4171,7 @@ mod tests {
         let first = fetch_fixture(&path, || {}).await.unwrap().info.unwrap();
         let replacement = dir.join("replacement");
         std::fs::write(&replacement, b"other").unwrap();
-        // Match mtime too: file identity must independently invalidate a replacement.
+        // Match mtime too: the listing cannot tell these apart, a fetch must.
         let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::File::options()
             .write(true)
@@ -4008,10 +4180,7 @@ mod tests {
             .set_modified(modified)
             .unwrap();
         std::fs::rename(&replacement, &path).unwrap();
-        assert!(
-            scan(root.path()).unwrap()[0].info.is_none(),
-            "stale replacement metadata shown"
-        );
+        assert!(!scan(root.path()).unwrap()[0].info_unverified);
         let refreshed = fetch_fixture(&path, || {}).await.unwrap().info.unwrap();
         assert_ne!(first.sha256, refreshed.sha256);
         assert_eq!(refreshed.sha256, sha256_file(&path).unwrap());
@@ -4148,7 +4317,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn portable_same_size_replacement_with_same_mtime_invalidates_cache() {
+    async fn portable_fetch_settles_a_replacement_of_same_size_and_mtime() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("a.pt");
         std::fs::write(&path, b"first").unwrap();
@@ -4163,7 +4332,6 @@ mod tests {
             .set_modified(modified)
             .unwrap();
         std::fs::rename(&replacement, &path).unwrap();
-        assert!(read_info(&path).is_none());
         let next = fetch_fixture(&path, || {}).await.unwrap().info.unwrap();
         assert_ne!(first.sha256, next.sha256);
         assert_eq!(next.sha256, sha256_file(&path).unwrap());
@@ -4285,6 +4453,7 @@ mod tests {
             component: None,
             integrity: None,
             misplaced_all_in_one: false,
+            info_unverified: false,
         };
         assert_eq!(
             cap_for_ui(vec![seed.clone(); MAX_LISTING + 5]).len(),
@@ -4356,7 +4525,7 @@ mod tests {
             .await;
             assert!(result.unwrap_err().contains("Model changed"));
             assert_eq!(std::fs::read(sidecar(&path)).unwrap(), previous);
-            assert!(read_info(&path).is_none());
+            assert_eq!(read_info(&path).is_none(), !replace);
             assert_eq!(std::fs::read(&path).unwrap(), b"other");
             assert_no_owned_temps(root.path());
         }
@@ -4586,7 +4755,8 @@ mod tests {
         // The cached tensor hash is reused: a retried lookup does not reread the file.
         let hashes = HASH_READS.with(|n| n.get());
         let (_, again) = fetch_fixture_routes(&path, || {}, |_, _| None).await;
-        assert!(again.unwrap().info.unwrap().civitai.is_none());
+        let kept = again.unwrap().info.unwrap().civitai.unwrap();
+        assert!(kept.gone && kept.version_id == 11);
         assert_eq!(HASH_READS.with(|n| n.get()), hashes);
         assert_eq!(
             serde_json::from_slice::<Value>(&std::fs::read(sidecar(&path)).unwrap()).unwrap()

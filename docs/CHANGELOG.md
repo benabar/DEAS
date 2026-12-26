@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.36 (unreleased)
+
+- **Fixed: LoRAs and models moved to another drive lost their details, and their trigger words could not be edited.** DEAS tied what it saved for a file to the drive and the file's place on it. Now size and modified time are enough. If the time changed too, the saved details are shown as *Not verified*, and Fetch or an edit reads the file once to check that its content is the same.
+- **Fixed: Fetch erased the saved CivitAI details of a model that CivitAI has deleted.** They stay, marked *No longer found on CivitAI*.
+- **Changed: when trigger words or a family cannot be saved, DEAS says why**, for example that the folder is not writable and how to fix it.
+
 ## 0.4.35
 
 - **Added: music video from a song (Movie Maker).** Choose a song and get a film for all of it. DEAS finds the beat and cuts the film there, reads the lyrics with their times, writes every scene to the words sung in it, and gives MiniMax H3 exactly that part of the song so the singer sings it in sync. The film's sound is your song itself, unchanged. Up to 15 minutes. See [Music video from a song](DARK-WIZARDS.md#music-video-from-a-song).

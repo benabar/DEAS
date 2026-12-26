@@ -18,6 +18,7 @@
   "modelMeta.unsupported": "Family editing is unsupported for this model category.",
   "modelMeta.help": "A declaration is not verified detection and does not add loader or pipeline support. This saves local metadata only.",
   "modelMeta.error": "Could not save model metadata. Try again.",
+  "modelMeta.changed": "The file changed on disk. Refresh models, then try again.",
   "modelMeta.invalid": "Invalid model metadata blocks generation. Reset or save a valid family.",
   "modelMeta.format": "This file format is not supported by the current loader."
 }

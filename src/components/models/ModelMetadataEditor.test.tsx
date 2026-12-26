@@ -38,7 +38,7 @@ test('failed saves stay open, report error and allow retry without duplicate bus
  for(const name of ['Save','Reset to detection','Cancel'])expect(screen.getByRole('button',{name})).toHaveProperty('disabled',true);
  fireEvent.click(screen.getByRole('button',{name:'Save'}));expect(writeModelFamily).toHaveBeenCalledTimes(1);
  fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));expect(screen.getByRole('dialog')).toBeTruthy();
- await act(async()=>fail(new Error('disk full')));expect(screen.getByRole('alert').textContent).toBe('Could not save model metadata. Try again.');expect(screen.getByRole('button',{name:'Save'})).toHaveProperty('disabled',false);
+ await act(async()=>fail(new Error('disk full')));expect(screen.getByRole('alert').textContent).toBe('Could not save model metadata. Try again. disk full');expect(screen.getByRole('button',{name:'Save'})).toHaveProperty('disabled',false);
  vi.mocked(writeModelFamily).mockResolvedValue({...model,family:'anima',familyOverride:'anima'});fireEvent.click(screen.getByRole('button',{name:'Save'}));await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
 });
 test('late unmounted and replaced-target writes cannot publish a model update',async()=>{
