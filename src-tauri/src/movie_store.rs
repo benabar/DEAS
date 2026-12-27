@@ -183,6 +183,7 @@ fn loras_ok(l: &Value) -> bool {
                     && x.get("strength")
                         .and_then(Value::as_f64)
                         .is_some_and(|s| s.is_finite() && (-4.0..=4.0).contains(&s))
+                    && opt_text(x.get("trigger"), 200)
             })
     })
 }

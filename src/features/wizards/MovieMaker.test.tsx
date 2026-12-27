@@ -3344,14 +3344,16 @@ it('says that FFmpeg is missing before anything is started, leads to where it is
 
 it('LoRAs for the whole film reach every scene, and a scene can add its own or change one', async () => {
   localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ dirty: false, movie: applyPlan(setBrief(newMovie('movie-lora', 'Film'), { story: 's' }), { lore: 'L', segments: [{ title: 'A', prompt: 'a', seconds: 5, continuous: false, dialogue: [] }, { title: 'B', prompt: 'b', seconds: 4, continuous: false, dialogue: [] }] }) }));
-  const words = { ...loraA, triggerWords: ['neon noir'] }, onPrepare = await guided({ models: [h3, words, loraB] });
+  const words = { ...loraA, triggerWords: ['neon noir', 'rainy city'] }, onPrepare = await guided({ models: [h3, words, loraB] });
   const film = (sel: string) => q(`[data-movie-loras] ${sel}`);
   fireEvent.change(film('[data-movie-lora-add]'), { target: { value: loraA.name } });
   fireEvent.change(film('[data-movie-lora-strength]'), { target: { value: '0.7' } });
-  expect(film('[data-movie-lora-words]').textContent).toContain('neon noir');
+  // The first known word is filled in, the alternatives are only shown.
+  expect([(film('[data-movie-lora-trigger]') as HTMLInputElement).value, film('[data-movie-lora-words]').textContent]).toEqual(['neon noir', 'Other known words: rainy city']);
   expect(inScene('seg-1', '[data-movie-lora-from-movie]').textContent).toBe('From the whole film: style-a.safetensors (0.7)');
   fireEvent.change(inScene('seg-1', '[data-movie-lora-add]'), { target: { value: loraB.name } });
   fireEvent.click(inScene('seg-1', '[data-movie-shot-prepare]'));
   await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1));
   expect(onPrepare.mock.calls[0][0].loras).toEqual([{ name: loraA.name, strength: 0.7 }, { name: loraB.name, strength: 1 }]);
+  expect(onPrepare.mock.calls[0][0].positive).toBe('neon noir. a');
 });

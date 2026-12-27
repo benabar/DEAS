@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "用于每个场景。场景可以添加自己的 LoRA；同一个 LoRA 在场景中设置其他强度时以场景为准，0 表示关闭。",
   "wizards.movie.loras.none": "没有安装适合此视频模型的 LoRA。",
   "wizards.movie.loras.fromMovie": "来自整部影片：{names}",
-  "wizards.movie.loras.words": "触发词：{words}。如果 LoRA 需要，请写进场景文字。"
+  "wizards.movie.loras.words": "其他已知词：{words}",
+  "wizards.movie.loras.trigger": "触发词",
+  "wizards.movie.loras.triggerNone": "无",
+  "wizards.movie.loras.triggerHint": "会加入使用此 LoRA 的每个提示词（已包含时除外）。留空 = 无。"
 }

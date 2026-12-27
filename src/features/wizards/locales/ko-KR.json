@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "모든 장면에 적용됩니다. 장면마다 추가할 수 있으며, 같은 LoRA를 장면에서 다른 강도로 쓰면 그 값이 대신 적용되고 0이면 꺼집니다.",
   "wizards.movie.loras.none": "이 동영상 모델용 LoRA가 설치되어 있지 않습니다.",
   "wizards.movie.loras.fromMovie": "영화 전체에서: {names}",
-  "wizards.movie.loras.words": "트리거 단어: {words}. LoRA에 필요하면 장면 글에 쓰세요."
+  "wizards.movie.loras.words": "다른 알려진 단어: {words}",
+  "wizards.movie.loras.trigger": "트리거 단어",
+  "wizards.movie.loras.triggerNone": "없음",
+  "wizards.movie.loras.triggerHint": "이 LoRA로 만드는 모든 프롬프트에 추가됩니다(이미 있으면 제외). 비우면 없음."
 }

@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.4.36 (unreleased)
+## 0.4.36
 
 - **Changed: Movie Maker leads you step by step.** You choose what you want to make (a film from an idea, a music video, a film from your pictures), a checklist shows what is there and what is missing, only one step is open at a time, and one button at the bottom always does the next thing. All settings are still there, under **Customise** and in each scene. Saved films open as before. See [Dark Wizards → Movie Maker](DARK-WIZARDS.md#movie-maker).
 - **Added: from the idea to the film with one press (Movie Maker).** DEAS describes your pictures, reads and cuts the song, plans, writes the scenes and prompts, and then shows you the plan; untick **Show me the plan first** and it makes the whole film. It stops with the reason when something is missing, and goes on from there.
 - **Added: change a finished plan by an instruction**, also after it is on the timeline.
-- **Added: LoRAs for the whole film (Movie Maker)**, under **Customise**. A scene can add its own, change the strength of one for itself or switch it off with 0. DEAS shows a LoRA's trigger words beside it.
+- **Added: LoRAs for the whole film (Movie Maker)**, under **Customise**. A scene can add its own, change the strength of one for itself or switch it off with 0. A LoRA's main trigger word is filled in and added to every prompt made with it; you can change or empty it.
 - **Fixed: joined films ran at about 23.90 instead of 24 frames a second.** The sound of a clip ends a few milliseconds after its picture, and every cut held the picture that long. This hit Movie Maker's stitched films and the lossless join in TVE's *Finish*; *Join clips* then refused such a film. Join them again to repair them.
 - **Changed: films save themselves (Movie Maker)**, under their title, the beginning of the story or the song's name. **✕** beside a saved film takes it off the list; its clips stay, and the project file moves to a folder *removed*.
 - **Fixed: in a music video the singer looked like the lyrics instead of your picture.** The planner never saw the picture there; a song about "blonde hair" gave you a blonde.

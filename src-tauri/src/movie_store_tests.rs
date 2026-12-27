@@ -591,12 +591,13 @@ fn a_removed_movie_leaves_the_list_but_not_the_disk() {
 #[test]
 fn the_whole_movie_can_have_loras() {
     let mut m = movie("film1");
-    m["render"] =
-        json!({ "source": "movie", "loras": [{ "name": "style.safetensors", "strength": 0.7 }] });
+    m["render"] = json!({ "source": "movie", "loras": [{ "name": "style.safetensors", "strength": 0.7, "trigger": "neon noir" }] });
     assert_eq!(problem(&m), None);
     for bad in [
         json!([{ "name": "a", "strength": 5 }]),
         json!([{ "name": "a", "strength": 1 }, { "name": "a", "strength": 1 }]),
+        json!([{ "name": "a", "strength": 1, "trigger": 3 }]),
+        json!([{ "name": "a", "strength": 1, "trigger": "x".repeat(201) }]),
         json!("a"),
     ] {
         m["render"]["loras"] = bad;

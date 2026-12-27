@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "Her sahne için. Bir sahne kendi LoRA’larını ekleyebilir; aynı LoRA orada başka güçle geçerli olur, 0 kapatır.",
   "wizards.movie.loras.none": "Bu video modeli için LoRA kurulu değil.",
   "wizards.movie.loras.fromMovie": "Tüm filmden: {names}",
-  "wizards.movie.loras.words": "Tetikleyici sözcükler: {words}. LoRA gerektiriyorsa sahne metnine yaz."
+  "wizards.movie.loras.words": "Bilinen diğer sözcükler: {words}",
+  "wizards.movie.loras.trigger": "Tetikleyici sözcükler",
+  "wizards.movie.loras.triggerNone": "yok",
+  "wizards.movie.loras.triggerHint": "Zaten yoksa bu LoRA ile yapılan her prompta eklenir. Boş = yok."
 }

@@ -8,6 +8,7 @@ User report: Dark Wizards output at 23.90 fps, trouble joining it with a 24-fps 
 - **Joined films were not.** With that clip, the graph of `movie_stitch` for hard cuts gave 1984/83 = 23.904 fps and the lossless join of *Finish* 23.93: `concat` starts the next clip when the longer stream ends, so the picture stood still for 21 ms at every cut. The pack's join refuses that ("Only 24-fps CFR sources"). *Finish* with re-encoding and music videos were not affected.
 - **Fix:** sound that ends less than 0.1 s after the picture is cut there (stitch); the lossless join gives every clip its picture's length. Sound that is really longer is kept in a stitched film.
 - **Tests with FFmpeg:** five cuts, cuts mixed with a blend, lossless and re-encoded joins all give 24/1 with every frame. In the lossless join the sound at the seams is as before (about 24 ms quieter spots in a tone, 37 ms before).
+- **Trigger words:** placed once in the first shot of an H3 prompt, else at the start; in every take of a chain; not where they stand already; the first known word is filled in on adding (tests; the form seen in the debug build with a real LoRA list).
 - **LoRAs for the film:** order, override and 0 = off, family change, both validators, hand-over from the interface. Not run on a graphics card; it uses the same hand-over as a scene's own LoRAs.
 - **Not checked:** the reporter's own files.
 

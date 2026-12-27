@@ -307,3 +307,8 @@
 .movie-pool-empty { display: contents; }
 .movie-pool-empty .movie-media > :is(.movie-button-group, [data-movie-media-empty]) { display: none; }
 .movie-pool-empty .movie-media { display: contents; }
+.movie-loras { display: grid; gap: 10px; }
+.movie-loras select { max-width: 100%; min-width: 0; }
+.movie-loras .wizards-row > select { flex: 1 1 14rem; }
+.movie-loras .wizards-row > input { width: 5rem; }
+.movie-loras > div { display: grid; gap: 4px; }

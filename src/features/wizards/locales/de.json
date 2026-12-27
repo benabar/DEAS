@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "Für jede Szene. Eine Szene kann eigene hinzufügen; dasselbe LoRA dort mit anderer Stärke gilt stattdessen, 0 schaltet es ab.",
   "wizards.movie.loras.none": "Kein LoRA für dieses Videomodell installiert.",
   "wizards.movie.loras.fromMovie": "Vom ganzen Film: {names}",
-  "wizards.movie.loras.words": "Triggerwörter: {words}. Schreib sie in den Szenentext, wenn das LoRA sie braucht."
+  "wizards.movie.loras.words": "Weitere bekannte Wörter: {words}",
+  "wizards.movie.loras.trigger": "Triggerwörter",
+  "wizards.movie.loras.triggerNone": "keine",
+  "wizards.movie.loras.triggerHint": "Kommen in jeden Prompt mit diesem LoRA, wenn sie nicht schon darin stehen. Leer = keine."
 }

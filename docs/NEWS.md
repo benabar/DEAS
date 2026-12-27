@@ -1,5 +1,15 @@
 # News
 
+## 0.4.36
+
+- **Movie Maker is much simpler.** Choose what you want: a film from an idea, a music video, or a film from your pictures. A checklist shows what is missing, and one button always does the next thing, if you like all the way to the finished film. Everything can still be changed.
+- **LoRAs for the whole film** or for single scenes, with their trigger words added to the prompts.
+- **Your singer stays your singer.** In music videos the planner now knows your picture and no longer takes the singer's looks from the lyrics.
+- **Joined films run at exactly 24 frames a second.** They came out at about 23.90, and *Join clips* then refused them. Join your scenes again; they need not be made again.
+- **Films save themselves**, and can be taken off the list.
+- **Library:** models moved to another drive keep their details and trigger words, details of models deleted on CivitAI stay, and those of ComfyUI LoRA Manager are read. Models on a drive that is not connected stay listed.
+- **Restart the backend once** after the update.
+
 ## 0.4.35
 
 - **Music videos from a song.** Choose a song in Movie Maker and get a film as long as the song: cut on the beat, every scene written to the words sung in it, and a MiniMax H3 singer whose lips follow the song. Your song stays untouched as the soundtrack.

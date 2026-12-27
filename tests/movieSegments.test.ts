@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sceneLoras, setMovieLoras, setMovieModel, completeItem, manifestProblem, newMovie, setBrief, setSceneInputs, type SceneRef } from '../src/lib/movieManifest.ts';
 import { applyPlan, type StoryPlan } from '../src/lib/movieStory.ts';
-import { movieCanvas, recordShotRun, shotHandoff, shotPrompt } from '../src/lib/movieSegments.ts';
+import { withTriggers, movieCanvas, recordShotRun, shotHandoff, shotPrompt } from '../src/lib/movieSegments.ts';
 
 const model = { name: 'h3.safetensors', path: '/m/h3.safetensors' };
 const src = (p: string) => 'asset://' + p;
@@ -178,4 +178,19 @@ test('the film\'s LoRAs come first, a scene adds, changes or switches off, and a
   assert.equal(setMovieModel(m, 'ltx.safetensors', 'ltx-2').render?.loras, undefined);
   assert.equal(setMovieLoras(m, []).render?.loras, undefined);
   assert.equal(manifestProblem({ ...m, render: { source: 'movie', loras: [{ name: '', strength: 1 }] } }), 'bad render settings');
+});
+
+test('trigger words go into the first shot once, and into every take of a chain', () => {
+  const h3 = 'subject_definitions:\n<Subject 1> is Anna.\nintegrated_multimodal_description: [Shot 1] Anna runs.\n[Shot 2] She stops.';
+  assert.equal(withTriggers(h3, [{ trigger: 'neon noir, Grain' }, { trigger: 'grain' }, {}]), h3.replace('[Shot 1] ', '[Shot 1] neon noir, Grain. '));
+  assert.equal(withTriggers('A neon noir street.', [{ trigger: 'Neon Noir' }]), 'A neon noir street.');
+  assert.equal(withTriggers('A street.', [{ trigger: 'n01r' }]), 'n01r. A street.');
+  assert.equal(withTriggers(h3, []), h3);
+  let m = film();
+  m = setMovieLoras({ ...m, items: m.items.map(i => i.id === 'seg-2' ? { ...i, continuous: true } : i) }, [{ name: 'L', strength: 1, trigger: 'n01r' }]);
+  const found = chainOf(m, 'seg-1')!, r = chainHandoff(m, found.chain, found.index, model, true, src);
+  assert.ok('handoff' in r);
+  if ('handoff' in r) { assert.match(r.handoff.positive, /n01r\. /); assert.ok(r.handoff.continuity!.plan.steps.every(s => s.action.includes('n01r. '))); assert.deepEqual(r.handoff.loras, [{ name: 'L', strength: 1 }]); }
+  const off = setShotLoras(m, 'seg-3', [{ name: 'L', strength: 0, trigger: 'n01r' }]);
+  assert.deepEqual(sceneLoras(off, off.items.find(i => i.id === 'seg-3')!), []);
 });

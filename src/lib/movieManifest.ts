@@ -100,10 +100,11 @@ export type MixMode = 'mix' | 'h3-reference' | 'song';
 export interface MovieMix { mode: MixMode; levelDb: number; duckDb: number; fadeSeconds: number }
 export const DEFAULT_MIX: MovieMix = { mode: 'mix', levelDb: -14, duckDb: 12, fadeSeconds: 2 };
 export const MIX_LIMITS = { levelDb: [-40, 6], duckDb: [0, 30], fadeSeconds: [0, 10] } as const;
-export interface MovieLora { name: string; strength: number }
+export interface MovieLora { name: string; strength: number; /** Words this LoRA needs in the prompt; they are added to every prompt made with it. */ trigger?: string }
+export const LORA_TRIGGER_CHARS = 200;
 export interface ShotSampling { steps?: number; cfg?: number }
 /** Generation settings for the whole movie: `movie` = the movie's own (resolution choice, Steps/CFG of the default model, unset = that model's starting values); `generate` = Generate's own settings for the model. `model` is the default video model's file name. */
-export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the scenes (`overdrive.ts`); unset = the default of the scene's model. */ speed?: 'normal' | 'fast' | 'overdrive'; /** Dials every MiniMax H3 scene without its own list is made with. */ /** LoRAs of every scene made with the movie's own model family; a scene's own list comes on top. */ loras?: MovieLora[]; dials?: DialRow[] }
+export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the scenes (`overdrive.ts`); unset = the default of the scene's model. */ speed?: 'normal' | 'fast' | 'overdrive'; /** LoRAs of every scene made with the movie's own model family; a scene's own list comes on top. */ loras?: MovieLora[]; /** Dials every MiniMax H3 scene without its own list is made with. */ dials?: DialRow[] }
 /** Generate's own bounds for Steps and CFG (Workbench `stepsField`/`cfgField`). */
 export const SAMPLING_LIMITS = { steps: [1, 150], cfg: [0, 30] } as const;
 export const MUSIC_TEXT_LIMITS = { lyrics: 4000, timed: 20000, language: 16, preset: 60, bpm: [10, 300], seconds: [1, 600] } as const;
@@ -193,7 +194,7 @@ const idOk = (s: unknown): s is string => typeof s === 'string' && new RegExp(`^
 const textOk = (s: unknown): s is string => typeof s === 'string' && s.length <= MOVIE_LIMITS.text;
 
 /** A LoRA list: named once each, with a finite strength within the limits. */
-const lorasOk = (v: unknown): v is MovieLora[] => Array.isArray(v) && v.length <= MOVIE_LIMITS.loras && !v.some((l: MovieLora) => !l || typeof l.name !== 'string' || l.name.length < 1 || l.name.length > 300 || l.name.includes('\0') || typeof l.strength !== 'number' || !Number.isFinite(l.strength) || l.strength < LORA_STRENGTH[0] || l.strength > LORA_STRENGTH[1])
+const lorasOk = (v: unknown): v is MovieLora[] => Array.isArray(v) && v.length <= MOVIE_LIMITS.loras && !v.some((l: MovieLora) => !l || typeof l.name !== 'string' || l.name.length < 1 || l.name.length > 300 || l.name.includes('\0') || typeof l.strength !== 'number' || !Number.isFinite(l.strength) || l.strength < LORA_STRENGTH[0] || l.strength > LORA_STRENGTH[1] || (l.trigger !== undefined && (typeof l.trigger !== 'string' || l.trigger.length > LORA_TRIGGER_CHARS)))
   && new Set(v.map((l: MovieLora) => l.name)).size === v.length;
 function itemProblem(i: unknown, ids: ReadonlySet<string>): string | undefined {
   if (!i || typeof i !== 'object') return 'item is not an object';
@@ -862,7 +863,7 @@ function cleanLoras(loras: readonly MovieLora[]): MovieLora[] {
   const seen = new Set<string>(), clean: MovieLora[] = [];
   for (const l of loras) {
     if (seen.has(l.name) || clean.length >= MOVIE_LIMITS.loras || !Number.isFinite(l.strength)) continue;
-    seen.add(l.name); clean.push({ name: l.name, strength: Math.min(LORA_STRENGTH[1], Math.max(LORA_STRENGTH[0], l.strength)) });
+    seen.add(l.name); clean.push({ name: l.name, strength: Math.min(LORA_STRENGTH[1], Math.max(LORA_STRENGTH[0], l.strength)), ...(l.trigger ? { trigger: l.trigger.slice(0, LORA_TRIGGER_CHARS) } : {}) });
   }
   return clean;
 }

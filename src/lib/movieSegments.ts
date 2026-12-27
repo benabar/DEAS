@@ -80,6 +80,14 @@ export function ltxParts(scene: MovieItem, toSrc: (path: string) => string): (Sc
     ...(v.source ? { source: pic(v.source), sourceStrength: v.sourceStrength ?? 1 } : {}),
   };
 }
+/** The prompt with the trigger words of its LoRAs: at the start of the first shot of an H3 prompt, else at the very start; words that are there already are left out. */
+export function withTriggers(text: string, loras: readonly { trigger?: string }[]): string {
+  const has = text.toLowerCase(), seen = new Set<string>();
+  const words = loras.flatMap(l => (l.trigger ?? '').split(',')).map(w => w.trim()).filter(w => { const k = w.toLowerCase(), add = !!w && !has.includes(k) && !seen.has(k); seen.add(k); return add; }).join(', ');
+  if (!words) return text;
+  const at = /^[ \t]*(?:integrated_multimodal_description|detailed_description):\s*(?:\[Shot 1\]\s*)?/m.exec(text), start = at ? at.index + at[0].length : 0;
+  return `${text.slice(0, start)}${words}. ${text.slice(start)}`;
+}
 /** What Generate has installed, so a shot's own model and LoRAs can be checked before anything is handed over. */
 export interface ShotEnv { resolveModel: (name: string) => { name: string; path: string; /** Absent = MiniMax H3. */ family?: string } | undefined; hasLora: (name: string, family?: string) => boolean }
 export type ShotBlock = { blocked: 'wizards.movie.shot.modelMissing' | 'wizards.movie.shot.loraMissing'; detail: string };
@@ -205,7 +213,7 @@ export function shotHandoff(m: MovieManifest, segmentId: string, defaultModel: {
     handoff: {
       wizard: 'movie', strategy: shot.id, pipeline, source: 'movie', model,
       ...(parts.frames ? { frames: parts.frames } : {}), ...(parts.videoRefs ? { videoRefs: parts.videoRefs } : {}), ...(parts.source ? { sourceVideo: parts.source } : {}), ...(ltx ? { mixed: true as const } : {}), ...(parts.sourceStrength !== undefined ? { sourceStrength: parts.sourceStrength } : {}),
-      positive: shotPrompt(m, shot), ...movieCanvas(m), ...renderSampling(m, shot, ltx ?? SHOT_FAMILY, model.name, defaultModel.name), seconds: shot.seconds, ...(ltx ? { fps: 24 } : { dials: sceneDials(m, shot), refmods }), run, ...(loras.length ? { loras } : {}), ...(audio ? audio : {}),
+      positive: withTriggers(shotPrompt(m, shot), sceneLoras(m, shot)), ...movieCanvas(m), ...renderSampling(m, shot, ltx ?? SHOT_FAMILY, model.name, defaultModel.name), seconds: shot.seconds, ...(ltx ? { fps: 24 } : { dials: sceneDials(m, shot), refmods }), run, ...(loras.length ? { loras } : {}), ...(audio ? audio : {}),
     },
   };
 }

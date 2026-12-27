@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "Pour chaque scène. Une scène peut en ajouter ; le même LoRA avec une autre force y compte à la place, 0 le désactive.",
   "wizards.movie.loras.none": "Aucun LoRA pour ce modèle vidéo n’est installé.",
   "wizards.movie.loras.fromMovie": "De tout le film : {names}",
-  "wizards.movie.loras.words": "Mots déclencheurs : {words}. Écris-les dans le texte de la scène si le LoRA en a besoin."
+  "wizards.movie.loras.words": "Autres mots connus : {words}",
+  "wizards.movie.loras.trigger": "Mots déclencheurs",
+  "wizards.movie.loras.triggerNone": "aucun",
+  "wizards.movie.loras.triggerHint": "Ajoutés à chaque prompt fait avec ce LoRA, sauf s’ils y sont déjà. Vide = aucun."
 }

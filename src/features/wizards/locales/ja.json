@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "すべてのシーンに使います。シーンごとに追加もできます。同じLoRAをシーンで別の強さにするとそちらが優先され、0で無効になります。",
   "wizards.movie.loras.none": "この動画モデル用のLoRAがインストールされていません。",
   "wizards.movie.loras.fromMovie": "映画全体から：{names}",
-  "wizards.movie.loras.words": "トリガーワード：{words}。LoRAに必要なら、シーンの文に書いてください。"
+  "wizards.movie.loras.words": "ほかの既知のワード：{words}",
+  "wizards.movie.loras.trigger": "トリガーワード",
+  "wizards.movie.loras.triggerNone": "なし",
+  "wizards.movie.loras.triggerHint": "このLoRAを使うすべてのプロンプトに追加されます（すでにある場合を除く）。空欄＝なし。"
 }

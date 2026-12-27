@@ -810,5 +810,8 @@
   "wizards.movie.loras.hint": "Для каждой сцены. Сцена может добавить свои; тот же LoRA с другой силой действует там вместо этого, 0 отключает его.",
   "wizards.movie.loras.none": "Для этой видеомодели не установлено ни одного LoRA.",
   "wizards.movie.loras.fromMovie": "Из всего фильма: {names}",
-  "wizards.movie.loras.words": "Триггерные слова: {words}. Впишите их в текст сцены, если LoRA они нужны."
+  "wizards.movie.loras.words": "Другие известные слова: {words}",
+  "wizards.movie.loras.trigger": "Триггерные слова",
+  "wizards.movie.loras.triggerNone": "нет",
+  "wizards.movie.loras.triggerHint": "Добавляются в каждый промпт с этим LoRA, если их там ещё нет. Пусто = нет."
 }
