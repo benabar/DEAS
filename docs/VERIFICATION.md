@@ -1,5 +1,20 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Release 0.4.36 (published)
+
+GitHub release `v0.4.36` (Latest), source commit `48f64f3c0918958fbf3ab8ee62cfa3d95ad6ef2b`, built locally from a clean worktree with `npm ci`, unsigned, without hosted CI. Glibc floor 2.39. The published files were downloaded again and match `SHA256SUMS`.
+
+- `deas-linux-amd64` `fec0690bb8cfc025604972fbdca4930fd08048d52e4350071349967ed1888da8`
+- `deas.exe` `0b1f56418d4d1c0b39304de32bb94ce39698e3c9e62e370167d0d3baeca08cda`
+- `deas-linux-amd64.tar.gz` `bc02cb92dff4c9d250bd030e80ffb4448e106c1aabfa3ac5696df622477c22ec`
+- `deas-windows-amd64.7z` `4dad29e499e5dbbb983f22d13b03f70bb8d746b74b303d7cdb4bd077203206fe`
+- `BUILD-MANIFEST.json` `d85b87e055deaf800b0d312b350dfbefabb0af19433fa23cabc67d7c22717af4`
+- `SHA256SUMS` `77d03e37d5ea1fbdd2a0db8abc17c5c5fcf7fef3d77cae8b190cacb895b9cafd`
+
+**Launched before publishing**, empty profile: Linux main window with content; Windows (test PC, new folder and WebView profile, hash compared) with the interface, the version and Movie Maker's first screen.
+
+**Gates:** typecheck, fmt, core 416, Clippy (Linux) and full UI on the release source: 3,386 passed, one known changing failure (`Workbench.regions`) that passed alone. Rust serial (2,892) and Clippy for Windows ran on the commit before; after it only a length check of the trigger words in `movie_store.rs` was added (its 20 tests passed).
+
 ## 23.90 fps after joining, and LoRAs for a whole film (0.4.36, 2026-12-27)
 
 User report: Dark Wizards output at 23.90 fps, trouble joining it with a 24-fps clip.
