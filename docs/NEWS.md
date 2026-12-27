@@ -1,11 +1,12 @@
 # News
 
-## 0.4.37 (unreleased)
+## 0.4.37
 
 - **Security fix, please update.** A website open in your browser could send commands to the DEAS backend, for example start jobs or overwrite input files. Now only DEAS itself is accepted. Restart the backend once and update the node pack with **Backend → Upgrade**.
 - **Recent jobs are saved again.** After an update, one old job could stop DEAS from remembering new ones.
 - **No more surprise sound.** Quick Settings → *When a video is finished*: play with sound, play muted, or do not play.
 - **Local language models:** Backend → LLM backend now shows which folder is read and why a file in it is not listed.
+- **References work again when Continuity is off** (MiniMax H3), also with a checkpoint still picked there. Reference packs keep the role of a RefMod.
 
 ## 0.4.36
 

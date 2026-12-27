@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.37 (unreleased)
+## 0.4.37
 
 - **Security: other websites can no longer send commands to the DEAS backend.** ComfyUI runs only on your PC, but a page open in your browser could reach it when it found the port, which changes at every start: queue or stop jobs, overwrite input files, write workflows, and through the DaSiWa nodes send a picture from the input folder to a foreign server. Now only DEAS and ComfyUI's own page are accepted, and the backend does not start when this protection is missing. Restart the backend once. The DaSiWa node pack 0.5.93 closes the same gaps on its side: **Backend → Upgrade**.
 - **Fixed: the recent jobs stopped being saved after an update.** One old job whose settings DEAS no longer knows (ACE Music V1 Flash from 0.4.4 did this) made the whole list read-only at every start. Such jobs are now left out, the others stay and new ones are saved. The old file is kept beside it as `recent-generation-history.set-aside.json`.

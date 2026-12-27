@@ -1774,7 +1774,7 @@ Acceptance:
 
 **Status: landed in 0.4.37 (real CPU backend and Rust tests); the click-through in the real app is open.** `origin_guard.py` refuses foreign Origin and Host, `backend.rs::refuses_websites` stops a backend that does not. Evidence: [VERIFICATION](VERIFICATION.md#requests-from-other-websites-b-15-b-16-0437-and-node-pack-0593-2026-12-27).
 
-- [ ] NATIVE: the Comfy tab loads, a workflow opens and runs in it, file drop works, Studio previews and videos play (WebKitGTK).
+- [ ] NATIVE: file drop into the Comfy tab (WebKitGTK). The owner confirmed on 2026-12-27 that the tab loads and runs a workflow and that Studio videos play.
 - [ ] WIN: the same on WebView2 (`http://tauri.localhost`).
 - [ ] CPU, NATIVE, WIN: `Content-Security-Policy: frame-ancestors`, so that another site cannot show the Comfy page in a frame of its own. Left out because it must first be shown that WebKitGTK accepts `tauri://localhost` there; if it does not, the Comfy tab stays blank.
 
