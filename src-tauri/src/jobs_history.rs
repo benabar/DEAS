@@ -9,6 +9,8 @@ use std::{
 };
 
 const FILE: &str = "recent-generation-history.json";
+/// The file as it was before entries of an older DEAS were set aside; see `load`.
+const SET_ASIDE: &str = "recent-generation-history.set-aside.json";
 const LOCK: &str = ".recent-generation-history.lock";
 const LIMIT: usize = 10;
 // Wildcard's existing 4096 × 512-UTF16-key contract can encode ~12 MiB of escaped keys.
@@ -204,8 +206,8 @@ impl History {
             }
             Err(_) => {
                 if let Ok(root) = crate::projects::Root::open(path) {
-                    if let Ok((document, _)) = load(&root) {
-                        self.lock().document = document;
+                    if let Ok(loaded) = load(&root) {
+                        self.lock().document = loaded.document;
                     }
                 }
                 self.degrade(
@@ -600,7 +602,21 @@ impl Writer {
         let lock = root.file(LOCK, true)?;
         lock.try_lock()
             .map_err(|_| "History already has a writer")?;
-        let (document, previous) = load(&root)?;
+        let Loaded {
+            document,
+            bytes: previous,
+            set_aside,
+        } = load(&root)?;
+        if let (Some(bytes), true) = (&previous, set_aside > 0) {
+            // The next save drops them from the history, so the original is kept first.
+            root.write_json_bytes(SET_ASIDE, bytes, root.absent(SET_ASIDE).is_ok())?;
+            crate::logs::push(
+                crate::logs::Source::Deas,
+                &format!(
+                    "WARN: Generation history operation=open set aside {set_aside} job(s) whose settings this DEAS version no longer knows; the original is kept as {SET_ASIDE}"
+                ),
+            );
+        }
         Ok(Self {
             root,
             _lock: lock,
@@ -673,34 +689,68 @@ fn ensure_directory(path: &Path) -> Result<(), String> {
     }
 }
 
-fn load(root: &crate::projects::Root) -> Result<(Document, Option<Vec<u8>>), String> {
+struct Loaded {
+    document: Document,
+    bytes: Option<Vec<u8>>,
+    set_aside: usize,
+}
+
+/// Like `Document`, but with the records unread, so that one of them cannot fail all.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawDocument {
+    schema_version: u32,
+    records: Vec<Value>,
+}
+
+/// A record whose settings no longer compile comes from another DEAS version (a recipe's fields change).
+/// It cannot be restored, so it is left out and counted; one such job once made the whole history
+/// read-only for good. Everything else that is wrong still refuses the file.
+fn load(root: &crate::projects::Root) -> Result<Loaded, String> {
     let bytes = match root.read(FILE, FILE_BYTES) {
         Ok(bytes) => bytes,
         Err(error) => {
             if root.absent(FILE).is_ok() {
-                return Ok((
-                    Document {
+                return Ok(Loaded {
+                    document: Document {
                         schema_version: 1,
                         records: vec![],
                     },
-                    None,
-                ));
+                    bytes: None,
+                    set_aside: 0,
+                });
             }
             return Err(error);
         }
     };
-    let document: Document = serde_json::from_slice(&bytes).map_err(|_| "Invalid history JSON")?;
-    if document.schema_version != 1 || document.records.len() > LIMIT {
+    let raw: RawDocument = serde_json::from_slice(&bytes).map_err(|_| "Invalid history JSON")?;
+    if raw.schema_version != 1 || raw.records.len() > LIMIT {
         return Err("Unsupported history schema".into());
     }
+    let mut document = Document {
+        schema_version: 1,
+        records: vec![],
+    };
+    let mut set_aside = 0;
     let mut ids = std::collections::HashSet::new();
-    for record in &document.records {
-        validate_record(record)?;
-        if !ids.insert(&record.id) {
+    for value in raw.records {
+        if value["intent"].is_object() && compile(&value["intent"]).is_err() {
+            set_aside += 1;
+            continue;
+        }
+        let record: HistoryRecord =
+            serde_json::from_value(value).map_err(|_| "Invalid history JSON")?;
+        validate_record(&record)?;
+        if !ids.insert(record.id.clone()) {
             return Err("Duplicate historical identity".into());
         }
+        document.records.push(record);
     }
-    Ok((document, Some(bytes)))
+    Ok(Loaded {
+        document,
+        bytes: Some(bytes),
+        set_aside,
+    })
 }
 
 #[derive(Deserialize)]

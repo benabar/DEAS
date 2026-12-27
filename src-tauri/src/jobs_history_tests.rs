@@ -694,3 +694,42 @@ fn a_move_the_history_cannot_record_does_not_stop_it() {
     assert_eq!(saved["records"].as_array().unwrap().len(), 3);
     assert_eq!(saved["records"][0]["outputs"][0]["subfolder"], "raw");
 }
+
+#[test]
+fn a_job_with_settings_of_another_version_is_set_aside_and_the_rest_keeps_saving() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = History::default();
+    source.admit(&job(image()), "studio");
+    source.admit(&job(image()), "studio");
+    let mut value = serde_json::to_value(document(&source)).unwrap();
+    // ACE Music Flash as 0.4.4 saved it: `modelsDir` is no longer a field of that recipe.
+    value["records"][1]["intent"] = json!({"recipeId":"music-generation","version":1,"family":"ace-music-flash","mode":"t2m",
+        "style":"pop","lyrics":"","seed":1,"maxDuration":0,"abc":false,"modelsDir":"/models","streaming":true});
+    let original = serde_json::to_vec(&value).unwrap();
+    std::fs::write(temp.path().join(FILE), &original).unwrap();
+
+    let history = History::default();
+    history.initialize(temp.path());
+    assert!(!history.view().read_only && history.view().error.is_none());
+    assert_eq!(history.view().records.len(), 1);
+    assert_eq!(
+        std::fs::read(temp.path().join(SET_ASIDE)).unwrap(),
+        original
+    );
+    let next = job(image());
+    history.admit(&next, "studio");
+    history.flush();
+    assert!(history.view().error.is_none());
+    let saved = load(&crate::projects::Root::open(temp.path()).unwrap()).unwrap();
+    assert_eq!((saved.document.records.len(), saved.set_aside), (2, 0));
+    assert_eq!(saved.document.records[1].id, next.id);
+
+    // Any other fault still refuses the whole file and leaves it alone.
+    let other = tempfile::tempdir().unwrap();
+    value["records"][0]["id"] = json!("not-an-id");
+    let damaged = serde_json::to_vec(&value).unwrap();
+    std::fs::write(other.path().join(FILE), &damaged).unwrap();
+    assert!(Writer::open(other.path()).is_err());
+    assert_eq!(std::fs::read(other.path().join(FILE)).unwrap(), damaged);
+    assert!(!other.path().join(SET_ASIDE).exists());
+}
