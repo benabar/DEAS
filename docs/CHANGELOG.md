@@ -3,6 +3,7 @@
 ## 0.4.37 (unreleased)
 
 - **Security: other websites can no longer send commands to the DEAS backend.** ComfyUI runs only on your PC, but a page open in your browser could reach it when it found the port, which changes at every start: queue or stop jobs, overwrite input files, write workflows, and through the DaSiWa nodes send a picture from the input folder to a foreign server. Now only DEAS and ComfyUI's own page are accepted, and the backend does not start when this protection is missing. Restart the backend once. The DaSiWa node pack 0.5.93 closes the same gaps on its side: **Backend → Upgrade**.
+- **Fixed: a reference pack keeps a RefMod's *Role in Prompt Forge*.** The H3 Director (node pack 0.5.95) can mark a RefMod as identity, motion or custom. DEAS dropped that when it loaded and saved the pack. DEAS keeps it now; its own runs do not use it.
 
 ## 0.4.36
 

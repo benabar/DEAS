@@ -700,3 +700,12 @@ test('Auto aspect takes the first picture or video by slot, skipping sound-only 
  expect(firstVisualRef([ref('p1.png','image'),ref('p2.png','image')])?.item.name).toBe('p1.png');
  expect(firstVisualRef([ref('v.mp4','video'),ref('b.png','image')])?.item.name).toBe('v.mp4');
 });
+
+test('a RefMod keeps its Director role in Prompt Forge through a pack',()=>{
+ const rows=[{name:'hero',strength:1,description:'her',forgeRole:'subject' as const,forgeWho:'2'},{name:'spin',strength:1,description:''}];
+ const {pack}=toPack([],'/env/in',rows);
+ expect(pack.refmods).toEqual([{slot:1,name:'hero',enabled:true,strength:1,description:'her',forge_role:'subject',forge_who:'2'},{slot:2,name:'spin',enabled:true,strength:1,description:''}]);
+ expect(fromPack(JSON.parse(JSON.stringify(pack)),'/env/in')?.refmods).toEqual(rows);
+ const odd={...pack,refmods:[{slot:1,name:'a',forge_role:'boss',forge_who:'2'},{slot:2,name:'b',forge_role:'subject',forge_who:'99'}]};
+ expect(fromPack(JSON.parse(JSON.stringify(odd)),'/env/in')?.refmods).toEqual([{name:'a',strength:1,description:''},{name:'b',strength:1,description:'',forgeRole:'subject'}]);
+});

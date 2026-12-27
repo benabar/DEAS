@@ -102,7 +102,7 @@ export const refsProblem=(refs:VideoRef[])=>{
  return '';
 };
 /** A RefMod row (saved REF2VA reference in `models/refmods`); its Director slot is its position + 1. */
-export interface RefMod { name:string; strength:number; description:string; /** Library media kinds; unknown for rows loaded from a pack until the library is read. */ kinds?:string[] }
+export interface RefMod { name:string; strength:number; description:string; /** Director *Role in Prompt Forge* and its Subject number (node pack 0.5.95): kept through packs, not used by DEAS itself. */ forgeRole?:'subject'|'motion'|'custom'; forgeWho?:string; /** Library media kinds; unknown for rows loaded from a pack until the library is read. */ kinds?:string[] }
 /** A reference to add; omitted fields take the defaults (picture-only video, untrimmed). */
 export type RefAdd={item:MediaItem}&Partial<Pick<VideoRef,'mediaMode'|'trimStart'|'trimEnd'|'label'|'instructions'|'keep'|'drop'|'who'|'whoAxis'|'boxes'|'description'>>;
 const PACK='dasiwa_minimax_h3_reference_pack';
@@ -116,11 +116,16 @@ export function toPack(refs:VideoRef[],inputRoot:string,refmods:RefMod[]=[]){
   const type=r.item.media as Lane;
   return [{type,value:path,...(type==='video'?{media_mode:r.mediaMode}:{}),...(type==='image'&&r.label?{forge_label:r.label}:{}),...(type==='image'&&r.boxes?.length?{forge_boxes:JSON.stringify(r.boxes)}:{}),...(type==='image'&&r.who?.length?{forge_kinds:'character',forge_who:r.who.join(','),...(r.whoAxis?{forge_who_axis:r.whoAxis}:{})}:{}),...(r.instructions?.trim()?{forge_instructions:r.instructions.trim()}:{}),...(r.keep?.trim()?{forge_keep:r.keep.trim()}:{}),...(r.drop?.trim()?{forge_drop:r.drop.trim()}:{}),...(r.trimStart!==undefined?{trim_start:r.trimStart}:{}),...(r.trimEnd!==undefined?{trim_end:r.trimEnd}:{}),_rank:ranks[type]=(ranks[type]??-1)+1}];
  });
-  const rows=refmods.map((r,i)=>({slot:i+1,name:r.name,enabled:true,strength:r.strength,description:r.description}));
+  const rows=refmods.map((r,i)=>({slot:i+1,name:r.name,enabled:true,strength:r.strength,description:r.description,...(r.forgeRole?{forge_role:r.forgeRole}:{}),...(r.forgeRole==='subject'&&r.forgeWho?{forge_who:r.forgeWho}:{})}));
  return {pack:{[PACK]:true,schema_version:1,saved_at:new Date().toISOString(),model_mode:'REF2VA',items,...(rows.length?{refmods:rows}:{})},skipped};
 }
 const safeValue=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=1024&&!/^[\\/]|^[A-Za-z]:|\\|[\u0000-\u001f]/.test(v)&&v.split('/').every(s=>s&&s!=='.'&&s!=='..');
 const seconds=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=3600?v:undefined;
+/** A pack row's Director role; anything unknown is left out (Auto). */
+const refModRole=(r:Record<string,unknown>):Pick<RefMod,'forgeRole'|'forgeWho'>=>{
+ const role=(['subject','motion','custom'] as const).find(x=>x===r.forge_role);if(!role)return {};
+ const n=Number(r.forge_who);return {forgeRole:role,...(role==='subject'&&Number.isInteger(n)&&n>=1&&n<=32?{forgeWho:String(n)}:{})};
+};
 /** Reads a Director reference pack into input-folder paths in Director order (type, then rank); unsafe names are dropped and counted. */
 export function fromPack(json:unknown,inputRoot:string):{adds:{path:string;mediaMode?:VideoRef['mediaMode'];trimStart?:number;trimEnd?:number;label?:string;instructions?:string;keep?:string;drop?:string;who?:number[];whoAxis?:VideoRef['whoAxis'];boxes?:PeopleBox[]}[];refmods:RefMod[];invalid:number}|null{
  const p=json as {[PACK]?:unknown;items?:unknown;refmods?:unknown};
@@ -131,7 +136,7 @@ export function fromPack(json:unknown,inputRoot:string):{adds:{path:string;media
  // Enabled RefMod rows in slot order; the slot itself is re-derived from the position (DEAS keeps them packed).
  const strengthOf=(r:Record<string,unknown>)=>r.strength===undefined||r.strength===''?1:Number(r.strength); // the Director defaults to 1 and accepts numeric strings
  const refmods=(Array.isArray(p.refmods)?p.refmods as Record<string,unknown>[]:[]).filter(r=>r&&typeof r==='object'&&r.enabled!==false).filter(r=>{const ok=safeValue(r.name)&&strengthOf(r)>0&&strengthOf(r)<=1;if(!ok)invalid++;return ok;})
-  .sort((a,b)=>Number(a.slot)-Number(b.slot)).slice(0,8).map(r=>({name:r.name as string,strength:strengthOf(r),description:typeof r.description==='string'?r.description.slice(0,2000):''}));
+  .sort((a,b)=>Number(a.slot)-Number(b.slot)).slice(0,8).map(r=>({name:r.name as string,strength:strengthOf(r),description:typeof r.description==='string'?r.description.slice(0,2000):'',...refModRole(r)}));
  const people=new Map<Record<string,unknown>,{who:number[];whoAxis?:VideoRef['whoAxis']}>();
  for(const x of items){
   if(x.type!=='image'||x.forge_kinds!=='character'||x.forge_who===undefined)continue;
