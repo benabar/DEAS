@@ -763,7 +763,7 @@
   "wizards.movie.guide.need.planner.wait": "언어 모델을 찾는 중 …",
   "wizards.movie.guide.need.forge.hint": "지금은 Prompt Forge를 쓸 수 없습니다. DEAS가 자체 형식으로 프롬프트를 씁니다",
   "wizards.movie.guide.songLength": "영화 길이는 노래와 같습니다.",
-  "wizards.movie.guide.customise": "사용자 지정: 크기, 속도, 모델, RefMod, Dials …",
+  "wizards.movie.guide.customise": "사용자 지정: 크기, 속도, 모델, LoRA, RefMod, Dials …",
   "wizards.movie.guide.customiseHint": "여기서 꼭 설정할 것은 없습니다. DEAS는 모델에 맞는 값으로 시작합니다.",
   "wizards.movie.guide.planEmpty": "아직 계획이 없습니다. 아래 버튼을 누르거나 +로 장면을 직접 만드세요.",
   "wizards.movie.guide.tell": "무엇을 바꿀까요?",
@@ -805,5 +805,10 @@
   "wizards.movie.guide.send": "아이디어나 가사와 계획을 {host}(으)로 보내면 그곳의 언어 모델이 영화를 씁니다. 파일은 전송되지 않습니다.",
   "wizards.movie.guide.sendPictures": "아이디어나 가사, 계획, 사진 또는 클립 프레임 {count}장을 {host}(으)로 보내면 그곳의 언어 모델이 설명을 달고 영화를 씁니다. 노래와 다른 파일은 전송되지 않습니다.",
   "wizards.movie.guide.askNoMore": "{host}은(는) 다시 묻지 않기",
-  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg가 없습니다. 노래를 자르고 영화를 이어 붙이는 데 필요합니다."
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg가 없습니다. 노래를 자르고 영화를 이어 붙이는 데 필요합니다.",
+  "wizards.movie.loras.title": "LoRA",
+  "wizards.movie.loras.hint": "모든 장면에 적용됩니다. 장면마다 추가할 수 있으며, 같은 LoRA를 장면에서 다른 강도로 쓰면 그 값이 대신 적용되고 0이면 꺼집니다.",
+  "wizards.movie.loras.none": "이 동영상 모델용 LoRA가 설치되어 있지 않습니다.",
+  "wizards.movie.loras.fromMovie": "영화 전체에서: {names}",
+  "wizards.movie.loras.words": "트리거 단어: {words}. LoRA에 필요하면 장면 글에 쓰세요."
 }

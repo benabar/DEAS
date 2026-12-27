@@ -79,18 +79,21 @@ fn the_graph_crossfades_blends_concats_cuts_and_fills_silence() {
                 seconds: 5.0,
                 has_audio: true,
                 frames: None,
+                tail: false,
             },
             Clip {
                 path: "/b.mp4".into(),
                 seconds: 4.0,
                 has_audio: false,
                 frames: None,
+                tail: false,
             },
             Clip {
                 path: "/c.mp4".into(),
                 seconds: 6.0,
                 has_audio: true,
                 frames: None,
+                tail: false,
             },
         ],
         blends: vec![Some(1.0), None],
@@ -460,4 +463,49 @@ fn trimmed_clips_make_a_film_of_exactly_the_wanted_frames() {
         "{}",
         facts.seconds
     );
+}
+
+/// Sound is stored in blocks and often ends some milliseconds after the picture. Every cut then held the picture that long, and the
+/// film came out at 23.90 instead of 24 frames a second, which *Join clips* refuses.
+#[test]
+fn sound_that_ends_just_after_the_picture_leaves_no_gap_at_the_cuts() {
+    if !ffmpeg() {
+        eprintln!("ffmpeg not found; skipped");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let long_sound = |name: &str, over: f64| {
+        let path = dir.path().join(name);
+        let mut c = Command::new("ffmpeg");
+        c.args(["-v", "error", "-f", "lavfi", "-i"]);
+        c.arg("testsrc=size=320x176:rate=24:duration=2.166667");
+        c.args(["-f", "lavfi", "-i"]);
+        c.arg(format!(
+            "sine=sample_rate=48000:duration={}",
+            52.0 / 24.0 + over
+        ));
+        c.args(["-pix_fmt", "yuv420p", "-c:v", "libx264"]);
+        c.args(["-c:a", "aac"]).arg(&path);
+        assert!(c.status().unwrap().success());
+        path.to_string_lossy().into_owned()
+    };
+    let film = |clip: String, blends: Vec<Option<f64>>| {
+        let clips = vec![clip; blends.len() + 1];
+        let req = StitchRequest {
+            clips,
+            blends,
+            trims: vec![],
+        };
+        let r = stitch(&req, &AtomicBool::new(false)).unwrap();
+        stream_facts(Path::new(&r.path), "v:0").unwrap()
+    };
+    let short = long_sound("a.mp4", 0.03);
+    let cuts = film(short.clone(), vec![None; 4]);
+    assert_eq!((cuts.rate, cuts.packets), (24.0, 5 * 52));
+    assert!((cuts.seconds - 5.0 * 52.0 / 24.0).abs() < 1e-3);
+    let mixed = film(short, vec![None, Some(0.5), None]);
+    assert_eq!((mixed.rate, mixed.packets), (24.0, 4 * 52 - 12));
+    // Sound that is really longer stays whole.
+    let kept = film(long_sound("b.mp4", 1.0), vec![None]);
+    assert!(kept.seconds > 5.2, "{} s", kept.seconds);
 }

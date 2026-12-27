@@ -763,7 +763,7 @@
   "wizards.movie.guide.need.planner.wait": "Dil modelleri aranıyor …",
   "wizards.movie.guide.need.forge.hint": "Prompt Forge şu an kullanılamıyor; DEAS promptları kendi biçiminde yazar",
   "wizards.movie.guide.songLength": "Film şarkı kadar uzundur.",
-  "wizards.movie.guide.customise": "Özelleştir: boyut, hız, modeller, RefModlar, Dials …",
+  "wizards.movie.guide.customise": "Özelleştir: boyut, hız, modeller, LoRA, RefModlar, Dials …",
   "wizards.movie.guide.customiseHint": "Burada hiçbir şey ayarlamak zorunda değilsin: DEAS modele uyan değerlerle başlar.",
   "wizards.movie.guide.planEmpty": "Henüz plan yok. Aşağıdaki düğmeye bas veya sahneleri + ile kendin kur.",
   "wizards.movie.guide.tell": "Ne farklı olsun?",
@@ -805,5 +805,10 @@
   "wizards.movie.guide.send": "Fikrin ya da şarkı sözleri ve plan {host} adresine gider; dil modeli filmi orada yazar. Dosyaların gönderilmez.",
   "wizards.movie.guide.sendPictures": "Fikrin ya da şarkı sözleri, plan ve {count} resim veya klip karesi {host} adresine gider; dil modeli onları orada tanımlar ve filmi yazar. Şarkı ve diğer dosyalar gönderilmez.",
   "wizards.movie.guide.askNoMore": "{host} için bir daha sorma",
-  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg eksik; şarkıyı keser ve filmi birleştirir."
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg eksik; şarkıyı keser ve filmi birleştirir.",
+  "wizards.movie.loras.title": "LoRA’lar",
+  "wizards.movie.loras.hint": "Her sahne için. Bir sahne kendi LoRA’larını ekleyebilir; aynı LoRA orada başka güçle geçerli olur, 0 kapatır.",
+  "wizards.movie.loras.none": "Bu video modeli için LoRA kurulu değil.",
+  "wizards.movie.loras.fromMovie": "Tüm filmden: {names}",
+  "wizards.movie.loras.words": "Tetikleyici sözcükler: {words}. LoRA gerektiriyorsa sahne metnine yaz."
 }

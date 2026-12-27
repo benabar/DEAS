@@ -315,7 +315,7 @@ fn the_graph_trims_silences_overlays_and_strips_metadata() {
         &mut fake(vec![info("/v/it's.mp4", 2.0)]),
     )
     .unwrap();
-    assert_eq!(concat_list(&quoted), "file '/v/it'\\''s.mp4'\n");
+    assert!(concat_list(&quoted).starts_with("file '/v/it'\\''s.mp4'\noutpoint "));
     for (position, x, y) in [
         (Position::TopLeft, "x=16", "y=16"),
         (Position::BottomLeft, "x=16", "y=main_h-overlay_h-16"),
@@ -842,4 +842,38 @@ fn a_portrait_phone_clip_stays_portrait() {
         export(vec![phone_whole(), flat_whole], "joined.mp4"),
         ("encode", 176, 320)
     );
+}
+
+/// The sound of a clip often ends some milliseconds after its picture. Both ways of joining must still give the clips' frame rate.
+#[test]
+fn a_join_keeps_the_frame_rate_when_the_sound_ends_a_little_later() {
+    if !ffmpeg() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let make = |name: &str, size: &str| {
+        let path = dir.path().join(name);
+        let o = Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc=size={size}:rate=24:duration=2.166667"))
+            .args(["-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2.2"])
+            .args(["-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        whole(path.to_str().unwrap(), inspect(&path).unwrap().seconds)
+    };
+    let (a, small) = (make("a.mp4", "320x176"), make("b.mp4", "160x88"));
+    for (clips, mode) in [
+        (vec![a.clone(), a.clone(), a.clone()], "copy"),
+        (vec![a.clone(), small, a], "encode"),
+    ] {
+        let p = plan(&request(clips)).unwrap();
+        assert_eq!(p.verdict.mode, mode);
+        let target = dir.path().join(format!("{mode}.mp4"));
+        let out = run(&p, &target, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let facts = stream_facts(&out, "v:0").unwrap();
+        assert_eq!((facts.rate, facts.packets), (24.0, 3 * 52), "{mode}");
+    }
 }

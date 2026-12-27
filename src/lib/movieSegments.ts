@@ -3,7 +3,7 @@
  * REF2VA with the shot's cast pictures as references — and records the finished clip on the manifest. Only shots that start a new take
  * (a cut) are handled; continued shots need H3 Continuity and are reported as not supported yet. Nothing here runs anything.
  */
-import { completeItem, failItem, sceneDials, sceneFamily, songMode, MOVIE_LIMITS, type MovieItem, type MovieManifest, type SceneRefMod } from './movieManifest.ts';
+import { completeItem, failItem, sceneDials, sceneFamily, sceneLoras, songMode, MOVIE_LIMITS, type MovieItem, type MovieManifest, type SceneRefMod } from './movieManifest.ts';
 import { actualSeconds } from './movieStory.ts';
 import { singsIn, sungLines } from './movieSong.ts';
 import type { WizardHandoff, WizardPicture } from './wizards.ts';
@@ -84,14 +84,14 @@ export function ltxParts(scene: MovieItem, toSrc: (path: string) => string): (Sc
 export interface ShotEnv { resolveModel: (name: string) => { name: string; path: string; /** Absent = MiniMax H3. */ family?: string } | undefined; hasLora: (name: string, family?: string) => boolean }
 export type ShotBlock = { blocked: 'wizards.movie.shot.modelMissing' | 'wizards.movie.shot.loraMissing'; detail: string };
 /** The model and LoRAs a shot is made with: its own model when set (it must be installed), else the default; its LoRAs must all be installed. */
-export function shotSettings(shot: MovieItem, defaultModel: { name: string; path: string }, env?: ShotEnv, family: string | undefined = shot.family): { model: { name: string; path: string }; loras: { name: string; strength: number }[] } | ShotBlock {
+export function shotSettings(shot: MovieItem, defaultModel: { name: string; path: string }, env?: ShotEnv, family: string | undefined = shot.family, given: readonly { name: string; strength: number }[] = shot.loras ?? []): { model: { name: string; path: string }; loras: { name: string; strength: number }[] } | ShotBlock {
   let model = defaultModel;
   if (shot.model) {
     const own = env?.resolveModel(shot.model);
     if (env && (!own || (own.family ?? SHOT_FAMILY) !== (shot.family ?? SHOT_FAMILY))) return { blocked: 'wizards.movie.shot.modelMissing', detail: shot.model };
     if (own) model = { name: own.name, path: own.path };
   }
-  const loras = (shot.loras ?? []).map(l => ({ name: l.name, strength: l.strength }));
+  const loras = given.map(l => ({ name: l.name, strength: l.strength }));
   const gone = env ? loras.find(l => !env.hasLora(l.name, family)) : undefined;
   if (gone) return { blocked: 'wizards.movie.shot.loraMissing', detail: gone.name };
   return { model, loras };
@@ -189,7 +189,7 @@ export function shotHandoff(m: MovieManifest, segmentId: string, defaultModel: {
   // *Auto* lets each family pick its own canvas; a film of both needs one.
   if (m.aspect === 'auto' && !ltx !== !m.render?.family) return { blocked: 'wizards.movie.shot.ltxAspect' };
   if (ltx && track) return { blocked: 'wizards.movie.shot.ltxAudio' };
-  const settings = shotSettings(shot, defaultModel, env, ltx);
+  const settings = shotSettings(shot, defaultModel, env, ltx, sceneLoras(m, shot));
   if ('blocked' in settings) return settings;
   const { model, loras } = settings;
   const parts: ReturnType<typeof ltxParts> = ltx ? ltxParts(shot, toSrc) : sceneParts([shot], toSrc, takeRefmods(m, [shot]));

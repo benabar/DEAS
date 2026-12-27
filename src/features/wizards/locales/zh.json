@@ -763,7 +763,7 @@
   "wizards.movie.guide.need.planner.wait": "正在查找语言模型 …",
   "wizards.movie.guide.need.forge.hint": "Prompt Forge 现在不可用；DEAS 会用自己的格式编写提示词",
   "wizards.movie.guide.songLength": "影片与歌曲一样长。",
-  "wizards.movie.guide.customise": "自定义：尺寸、速度、模型、RefMod、Dials …",
+  "wizards.movie.guide.customise": "自定义：尺寸、速度、模型、LoRA、RefMod、Dials …",
   "wizards.movie.guide.customiseHint": "这里没有必须设置的内容：DEAS 从适合模型的数值开始。",
   "wizards.movie.guide.planEmpty": "还没有计划。按下面的按钮，或用 + 自己搭建场景。",
   "wizards.movie.guide.tell": "哪里需要不同？",
@@ -805,5 +805,10 @@
   "wizards.movie.guide.send": "你的想法或歌词以及计划会发送到 {host}，由那里的语言模型编写影片。你的文件不会被发送。",
   "wizards.movie.guide.sendPictures": "你的想法或歌词、计划以及 {count} 张图片或片段画面会发送到 {host}，由那里的语言模型描述并编写影片。歌曲和其他文件不会被发送。",
   "wizards.movie.guide.askNoMore": "对 {host} 不再询问",
-  "wizards.movie.guide.need.ffmpeg.need": "缺少 FFmpeg；它用于剪切歌曲并拼接影片。"
+  "wizards.movie.guide.need.ffmpeg.need": "缺少 FFmpeg；它用于剪切歌曲并拼接影片。",
+  "wizards.movie.loras.title": "LoRA",
+  "wizards.movie.loras.hint": "用于每个场景。场景可以添加自己的 LoRA；同一个 LoRA 在场景中设置其他强度时以场景为准，0 表示关闭。",
+  "wizards.movie.loras.none": "没有安装适合此视频模型的 LoRA。",
+  "wizards.movie.loras.fromMovie": "来自整部影片：{names}",
+  "wizards.movie.loras.words": "触发词：{words}。如果 LoRA 需要，请写进场景文字。"
 }

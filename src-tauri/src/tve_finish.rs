@@ -503,7 +503,15 @@ pub fn encode_args(p: &Plan, progress: &Path, output: &Path) -> Vec<std::ffi::Os
 pub fn concat_list(p: &Plan) -> String {
     p.clips
         .iter()
-        .map(|(c, _)| format!("file '{}'\n", c.path.replace('\'', "'\\''")))
+        .map(|(c, i)| {
+            // Each clip takes its picture's length. Its sound often ends a few milliseconds later; without this every seam held
+            // the picture that long, and the result no longer had the clips' frame rate.
+            format!(
+                "file '{}'\noutpoint {s:.6}\nduration {s:.6}\n",
+                c.path.replace('\'', "'\\''"),
+                s = i.seconds
+            )
+        })
         .collect()
 }
 

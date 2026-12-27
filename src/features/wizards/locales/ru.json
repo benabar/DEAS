@@ -763,7 +763,7 @@
   "wizards.movie.guide.need.planner.wait": "Поиск языковых моделей …",
   "wizards.movie.guide.need.forge.hint": "Prompt Forge сейчас недоступен; DEAS пишет промпты в своём формате",
   "wizards.movie.guide.songLength": "Фильм длится столько же, сколько песня.",
-  "wizards.movie.guide.customise": "Настроить под себя: размер, скорость, модели, RefMods, Dials …",
+  "wizards.movie.guide.customise": "Настроить под себя: размер, скорость, модели, LoRA, RefMods, Dials …",
   "wizards.movie.guide.customiseHint": "Здесь ничего не обязательно: DEAS начинает со значений, подходящих модели.",
   "wizards.movie.guide.planEmpty": "Плана пока нет. Нажмите кнопку внизу или создайте сцены сами с помощью +.",
   "wizards.movie.guide.tell": "Что изменить?",
@@ -805,5 +805,10 @@
   "wizards.movie.guide.send": "Ваша идея или текст песни и план отправляются на {host}, где языковая модель пишет фильм. Файлы не отправляются.",
   "wizards.movie.guide.sendPictures": "Ваша идея или текст песни, план и картинки или кадры клипов ({count}) отправляются на {host}, где языковая модель описывает их и пишет фильм. Песня и другие файлы не отправляются.",
   "wizards.movie.guide.askNoMore": "Больше не спрашивать для {host}",
-  "wizards.movie.guide.need.ffmpeg.need": "Не хватает FFmpeg; он режет песню и собирает фильм."
+  "wizards.movie.guide.need.ffmpeg.need": "Не хватает FFmpeg; он режет песню и собирает фильм.",
+  "wizards.movie.loras.title": "LoRA",
+  "wizards.movie.loras.hint": "Для каждой сцены. Сцена может добавить свои; тот же LoRA с другой силой действует там вместо этого, 0 отключает его.",
+  "wizards.movie.loras.none": "Для этой видеомодели не установлено ни одного LoRA.",
+  "wizards.movie.loras.fromMovie": "Из всего фильма: {names}",
+  "wizards.movie.loras.words": "Триггерные слова: {words}. Впишите их в текст сцены, если LoRA они нужны."
 }

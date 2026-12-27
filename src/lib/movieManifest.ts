@@ -103,7 +103,7 @@ export const MIX_LIMITS = { levelDb: [-40, 6], duckDb: [0, 30], fadeSeconds: [0,
 export interface MovieLora { name: string; strength: number }
 export interface ShotSampling { steps?: number; cfg?: number }
 /** Generation settings for the whole movie: `movie` = the movie's own (resolution choice, Steps/CFG of the default model, unset = that model's starting values); `generate` = Generate's own settings for the model. `model` is the default video model's file name. */
-export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the scenes (`overdrive.ts`); unset = the default of the scene's model. */ speed?: 'normal' | 'fast' | 'overdrive'; /** Dials every MiniMax H3 scene without its own list is made with. */ dials?: DialRow[] }
+export interface MovieRender { source: 'movie' | 'generate'; model?: string; /** The family of the default `model` when it is not MiniMax H3 (always set together with it). */ family?: SceneFamily; resolution?: string; steps?: number; cfg?: number; /** Speed of the scenes (`overdrive.ts`); unset = the default of the scene's model. */ speed?: 'normal' | 'fast' | 'overdrive'; /** Dials every MiniMax H3 scene without its own list is made with. */ /** LoRAs of every scene made with the movie's own model family; a scene's own list comes on top. */ loras?: MovieLora[]; dials?: DialRow[] }
 /** Generate's own bounds for Steps and CFG (Workbench `stepsField`/`cfgField`). */
 export const SAMPLING_LIMITS = { steps: [1, 150], cfg: [0, 30] } as const;
 export const MUSIC_TEXT_LIMITS = { lyrics: 4000, timed: 20000, language: 16, preset: 60, bpm: [10, 300], seconds: [1, 600] } as const;
@@ -192,6 +192,9 @@ export interface MovieManifest {
 const idOk = (s: unknown): s is string => typeof s === 'string' && new RegExp(`^[A-Za-z0-9_-]{1,${MOVIE_LIMITS.id}}$`).test(s);
 const textOk = (s: unknown): s is string => typeof s === 'string' && s.length <= MOVIE_LIMITS.text;
 
+/** A LoRA list: named once each, with a finite strength within the limits. */
+const lorasOk = (v: unknown): v is MovieLora[] => Array.isArray(v) && v.length <= MOVIE_LIMITS.loras && !v.some((l: MovieLora) => !l || typeof l.name !== 'string' || l.name.length < 1 || l.name.length > 300 || l.name.includes('\0') || typeof l.strength !== 'number' || !Number.isFinite(l.strength) || l.strength < LORA_STRENGTH[0] || l.strength > LORA_STRENGTH[1])
+  && new Set(v.map((l: MovieLora) => l.name)).size === v.length;
 function itemProblem(i: unknown, ids: ReadonlySet<string>): string | undefined {
   if (!i || typeof i !== 'object') return 'item is not an object';
   const v = i as Partial<MovieItem>;
@@ -225,9 +228,7 @@ function itemProblem(i: unknown, ids: ReadonlySet<string>): string | undefined {
     || (v.enabled !== undefined && v.enabled !== true)
     || (v.trackSeconds !== undefined && (!Number.isInteger(v.trackSeconds) || !num(v.trackSeconds, MUSIC_TEXT_LIMITS.seconds[0], MUSIC_TEXT_LIMITS.seconds[1]))))) return `${at}: bad music settings`;
   if (v.inputs !== undefined && (v.kind !== 'segment' || sceneInputsProblem(v.inputs))) return `${at}: bad scene inputs${v.kind === 'segment' ? ` (${sceneInputsProblem(v.inputs)})` : ' (scenes only)'}`;
-  if (v.loras !== undefined && ((v.kind !== 'segment' && v.kind !== 'music') || !Array.isArray(v.loras) || v.loras.length > MOVIE_LIMITS.loras
-    || v.loras.some(l => !l || typeof l.name !== 'string' || l.name.length < 1 || l.name.length > 300 || l.name.includes('\0') || typeof l.strength !== 'number' || !Number.isFinite(l.strength) || l.strength < LORA_STRENGTH[0] || l.strength > LORA_STRENGTH[1])
-    || new Set(v.loras.map(l => l.name)).size !== v.loras.length)) return `${at}: bad LoRAs (shots and the music only)`;
+  if (v.loras !== undefined && ((v.kind !== 'segment' && v.kind !== 'music') || !lorasOk(v.loras))) return `${at}: bad LoRAs (shots and the music only)`;
   if (v.kind === 'segment') {
     if (typeof v.seconds !== 'number' || !(v.seconds > 0) || !Number.isFinite(v.seconds)) return `${at}: segment needs seconds`;
     if (v.continuous !== undefined && typeof v.continuous !== 'boolean') return `${at}: bad continuity flag`;
@@ -282,12 +283,13 @@ export function samplingProblem(x: unknown): string | undefined {
 export function renderProblem(x: unknown): string | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return 'not an object';
   const v = x as MovieRender;
-  if (Object.keys(v).some(k => !['source', 'model', 'family', 'resolution', 'steps', 'cfg', 'dials', 'speed'].includes(k))) return 'unknown field';
+  if (Object.keys(v).some(k => !['source', 'model', 'family', 'resolution', 'steps', 'cfg', 'dials', 'loras', 'speed'].includes(k))) return 'unknown field';
   if (v.source !== 'movie' && v.source !== 'generate') return 'bad source';
   if (v.model !== undefined && (typeof v.model !== 'string' || v.model.length < 1 || v.model.length > 300 || v.model.includes('\0'))) return 'bad model';
   if (v.family !== undefined && (!isSceneFamily(v.family) || v.model === undefined)) return 'bad model family';
   if (v.resolution !== undefined && (typeof v.resolution !== 'string' || v.resolution.length < 1 || v.resolution.length > 20)) return 'bad resolution';
   if (v.dials !== undefined && !isDialRows(v.dials)) return 'bad dials';
+  if (v.loras !== undefined && !lorasOk(v.loras)) return 'bad LoRAs';
   if (v.speed !== undefined && v.speed !== 'normal' && !isSpeed(v.speed)) return 'bad speed';
   return samplingOk(v) ? undefined : 'bad sampling';
 }
@@ -812,7 +814,8 @@ export function setShotModel(m: MovieManifest, id: string, model: string | null,
  */
 export function setMovieModel(m: MovieManifest, model: string, family?: SceneFamily, previous?: string): MovieManifest {
   const old = m.render?.family;
-  const next = setRender(m, { model, family, steps: undefined, cfg: undefined });
+  // LoRAs fit one kind of model only.
+  const next = setRender(m, { model, family, steps: undefined, cfg: undefined, ...(!family !== !old ? { loras: undefined } : {}) });
   if (family === old) return next;
   const follows = new Set(m.items.filter(i => i.kind === 'segment' && !i.model).map(i => i.id));
   const kept = (i: MovieItem) => !!previous && (!!i.locked || i.state === 'done');
@@ -855,14 +858,24 @@ export const setFileSeconds = (m: MovieManifest, path: string, seconds: number):
   !(seconds > 0) || !m.items.some(i => i.kind === 'music' && i.file === path && i.fileSeconds !== seconds) ? m : { ...m, items: m.items.map(i => i.kind === 'music' ? { ...i, fileSeconds: seconds } : i) };
 /** Length of a track the user brought themselves (a generated one follows the film instead), while the film gets music. */
 export const ownTrackSeconds = (m: MovieManifest): number | undefined => { const mu = hasKind(m, 'music'); return musicOn(m) && mu?.file && !generatedTrack(mu) ? mu.fileSeconds : undefined; };
-/** Replaces a shot's or the music item's LoRAs (no repeats, strength clamped to the limits); an empty list clears them. */
-export function setShotLoras(m: MovieManifest, id: string, loras: readonly MovieLora[]): MovieManifest {
-  if (!m.items.some(i => i.id === id && (i.kind === 'segment' || i.kind === 'music'))) throw new Error(`Unknown shot ${id}.`);
+function cleanLoras(loras: readonly MovieLora[]): MovieLora[] {
   const seen = new Set<string>(), clean: MovieLora[] = [];
   for (const l of loras) {
     if (seen.has(l.name) || clean.length >= MOVIE_LIMITS.loras || !Number.isFinite(l.strength)) continue;
     seen.add(l.name); clean.push({ name: l.name, strength: Math.min(LORA_STRENGTH[1], Math.max(LORA_STRENGTH[0], l.strength)) });
   }
+  return clean;
+}
+/** LoRAs for every scene (an empty list clears them). Like the size, they do not make finished scenes outdated. */
+export const setMovieLoras = (m: MovieManifest, loras: readonly MovieLora[]): MovieManifest => { const list = cleanLoras(loras); return setRender(m, { loras: list.length ? list : undefined }); };
+/** The movie's LoRAs as they reach a scene: only one made with the same kind of model, and without those the scene sets itself. */
+export const movieLorasFor = (m: MovieManifest, scene: MovieItem): MovieLora[] => !sceneFamily(m, scene) === !m.render?.family ? (m.render?.loras ?? []).filter(l => !scene.loras?.some(x => x.name === l.name)) : [];
+/** The LoRAs a scene is made with: the movie's, then its own; strength 0 switches one off. */
+export const sceneLoras = (m: MovieManifest, scene: MovieItem): MovieLora[] => [...movieLorasFor(m, scene), ...(scene.loras ?? [])].filter(l => l.strength !== 0);
+/** Replaces a shot's or the music item's LoRAs (no repeats, strength clamped to the limits); an empty list clears them. */
+export function setShotLoras(m: MovieManifest, id: string, loras: readonly MovieLora[]): MovieManifest {
+  if (!m.items.some(i => i.id === id && (i.kind === 'segment' || i.kind === 'music'))) throw new Error(`Unknown shot ${id}.`);
+  const clean = cleanLoras(loras);
   return reviseItem(m, id, { loras: clean.length ? clean : undefined });
 }
 const hasKind = (m: MovieManifest, kind: MovieItemKind) => m.items.find(i => i.kind === kind);

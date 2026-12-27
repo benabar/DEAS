@@ -6,7 +6,7 @@
 import { chainPlan, chains, chainSession, type Chain } from './movieChains.ts';
 import { SHOT_FAMILY, movieCanvas, sceneParts, shotPrompt, shotSettings, strayRefmodTag, takeRefmods, type ShotEnv } from './movieSegments.ts';
 import { renderSampling } from './movieRender.ts';
-import { sceneDials, sceneFamily, type MovieManifest } from './movieManifest.ts';
+import { sceneDials, sceneFamily, sceneLoras, type MovieManifest } from './movieManifest.ts';
 import type { WizardHandoff } from './wizards.ts';
 
 export type ChainHandoff = { handoff: Omit<WizardHandoff, 'n'>; skipped: number; actualSeconds: number[] } | { blocked: string; detail?: string };
@@ -27,7 +27,7 @@ export function chainHandoff(m: MovieManifest, chain: Chain, index: number, defa
   if (chain.ids.length > 1 && shots.some(s => sceneFamily(m, s))) return { blocked: 'wizards.movie.shot.ltxSeamless' };
   if (m.aspect === 'auto' && m.render?.family) return { blocked: 'wizards.movie.shot.ltxAspect' };
   // The continuity plan carries one model and one LoRA set for the whole chain: the first shot's (continued shots inherit them).
-  const settings = shotSettings(shots[0], defaultModel, env);
+  const settings = shotSettings(shots[0], defaultModel, env, shots[0].family, sceneLoras(m, shots[0]));
   if ('blocked' in settings) return settings;
   const { model, loras } = settings;
   const planned = chainPlan(m, chain, chainSession(m.id, index));

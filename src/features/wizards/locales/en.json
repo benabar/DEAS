@@ -763,7 +763,7 @@
   "wizards.movie.guide.need.planner.wait": "Looking for the language models …",
   "wizards.movie.guide.need.forge.hint": "Prompt Forge is not available now; DEAS writes the prompts in its own layout",
   "wizards.movie.guide.songLength": "The film is as long as the song.",
-  "wizards.movie.guide.customise": "Customise: size, speed, models, RefMods, Dials …",
+  "wizards.movie.guide.customise": "Customise: size, speed, models, LoRAs, RefMods, Dials …",
   "wizards.movie.guide.customiseHint": "Nothing here has to be set: DEAS starts with values that fit the model.",
   "wizards.movie.guide.planEmpty": "There is no plan yet. Press the button below, or build the scenes yourself with +.",
   "wizards.movie.guide.tell": "What should be different?",
@@ -805,5 +805,10 @@
   "wizards.movie.guide.send": "Your idea or the lyrics and the plan go to {host}, where the language model writes the film. Your files are not sent.",
   "wizards.movie.guide.sendPictures": "Your idea or the lyrics, the plan and {count} picture(s) or clip frame(s) go to {host}, where the language model describes them and writes the film. The song and other files are not sent.",
   "wizards.movie.guide.askNoMore": "Don’t ask again for {host}",
-  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg is missing; it cuts the song and joins the film."
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg is missing; it cuts the song and joins the film.",
+  "wizards.movie.loras.title": "LoRAs",
+  "wizards.movie.loras.hint": "For every scene. A scene can add its own; the same LoRA there with another strength counts instead, 0 switches it off.",
+  "wizards.movie.loras.none": "No LoRA for this video model is installed.",
+  "wizards.movie.loras.fromMovie": "From the whole film: {names}",
+  "wizards.movie.loras.words": "Trigger words: {words}. Write them into the scene text if the LoRA needs them."
 }

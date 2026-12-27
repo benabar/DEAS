@@ -763,7 +763,7 @@
   "wizards.movie.guide.need.planner.wait": "言語モデルを探しています …",
   "wizards.movie.guide.need.forge.hint": "Prompt Forgeは今使えません。DEASが独自の形式でプロンプトを書きます",
   "wizards.movie.guide.songLength": "映画の長さは曲と同じです。",
-  "wizards.movie.guide.customise": "カスタマイズ：サイズ、速度、モデル、RefMod、Dials …",
+  "wizards.movie.guide.customise": "カスタマイズ：サイズ、速度、モデル、LoRA、RefMod、Dials …",
   "wizards.movie.guide.customiseHint": "ここで設定が必要なものはありません。DEASはモデルに合った値で始めます。",
   "wizards.movie.guide.planEmpty": "まだプランがありません。下のボタンを押すか、＋で自分でシーンを作ってください。",
   "wizards.movie.guide.tell": "何を変えますか？",
@@ -805,5 +805,10 @@
   "wizards.movie.guide.send": "アイデアまたは歌詞とプランを {host} に送り、そこの言語モデルが映画を書きます。ファイルは送信されません。",
   "wizards.movie.guide.sendPictures": "アイデアまたは歌詞、プラン、画像またはクリップのフレーム {count} 枚を {host} に送り、そこの言語モデルが説明を付けて映画を書きます。曲やその他のファイルは送信されません。",
   "wizards.movie.guide.askNoMore": "{host} については今後確認しない",
-  "wizards.movie.guide.need.ffmpeg.need": "FFmpegがありません。曲のカットと映画の結合に必要です。"
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpegがありません。曲のカットと映画の結合に必要です。",
+  "wizards.movie.loras.title": "LoRA",
+  "wizards.movie.loras.hint": "すべてのシーンに使います。シーンごとに追加もできます。同じLoRAをシーンで別の強さにするとそちらが優先され、0で無効になります。",
+  "wizards.movie.loras.none": "この動画モデル用のLoRAがインストールされていません。",
+  "wizards.movie.loras.fromMovie": "映画全体から：{names}",
+  "wizards.movie.loras.words": "トリガーワード：{words}。LoRAに必要なら、シーンの文に書いてください。"
 }

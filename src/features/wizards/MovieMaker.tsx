@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { useI18n } from '../../i18n/I18nProvider';
-import { LORA_STRENGTH, SCENE_FAMILIES, sceneDials, setFileSeconds, setMovieDials, setMovieRefmods, setSceneDials, followMusic, type MixMode, type MusicMade, musicPerScene, songMode, sceneFamily, setMovieModel, isSceneFamily, MIX_LIMITS, SAMPLING_LIMITS, manifestProblem, setRender, setShotSampling, roleOf, assignMedia, dropMedia, scenesUsing, setTransition, type MediaRole, addMedia, addScene, removeMedia, setMediaNote, markResultsMissing, removeScene, setWanted, setRemake, musicOn, bulkMedia, type MediaBulk, WANTED_LIMITS, moveScene, moveMedia, setEverywhere, sceneGroup, scenesSeconds, setMix, setMusicFile, setSceneInputs, setSceneSeconds, setShotLoras, setShotModel, reviseItem, newMovie, setBrief, setItemTitle, setLocked, editItem, type MovieItem, type MovieManifest, type SceneOrder } from '../../lib/movieManifest';
+import { LORA_STRENGTH, SCENE_FAMILIES, sceneDials, setFileSeconds, setMovieDials, setMovieLoras, movieLorasFor, setMovieRefmods, setSceneDials, followMusic, type MixMode, type MusicMade, musicPerScene, songMode, sceneFamily, setMovieModel, isSceneFamily, MIX_LIMITS, SAMPLING_LIMITS, manifestProblem, setRender, setShotSampling, roleOf, assignMedia, dropMedia, scenesUsing, setTransition, type MediaRole, addMedia, addScene, removeMedia, setMediaNote, markResultsMissing, removeScene, setWanted, setRemake, musicOn, bulkMedia, type MediaBulk, WANTED_LIMITS, moveScene, moveMedia, setEverywhere, sceneGroup, scenesSeconds, setMix, setMusicFile, setSceneInputs, setSceneSeconds, setShotLoras, setShotModel, reviseItem, newMovie, setBrief, setItemTitle, setLocked, editItem, type MovieItem, type MovieManifest, type SceneOrder } from '../../lib/movieManifest';
 import { cancelLlm, llmCancelled, llmSetupEvent, type LlmModel } from '../../lib/llm';
 import { applyMusic, applyPlan, inputsLine, actualSeconds, withoutPlanPlacements, planWithPaths, type ApplyOptions, musicDiff, planDiff, promptLimit, segmentLimits, type MusicCheck, type PlanCheck, type PlanMode, type StoryPlan } from '../../lib/movieStory';
 import { listPlannerModels, logMovieNotice, musicBudget, musicPayload, outlineBudget, plannerDestination, plannerPayload, requestMusic, requestOutline, requestOutlineMusic, requestReview, requestRevision, requestScene } from '../../lib/movieStoryRun';
@@ -28,6 +28,7 @@ import { componentFiles, type ComponentFamily } from '../../lib/modelComponents'
 import { readRefMods, uploadInput } from '../../lib/jobs';
 import type { LocalModel } from '../../lib/models';
 import { MovieRefMods } from './MovieReferences';
+import { MovieLoras } from './MovieLoras';
 import { SceneDials, dialSummary } from './SceneDials';
 import { modelFolders } from '../../lib/analysis';
 import { MovieSong } from './MovieSong';
@@ -1497,6 +1498,11 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           {!videoModel && <option value="">—</option>}
           {[PLAN_FAMILY, ...SCENE_FAMILIES].map(f => { const list = [...h3Models, ...ltxModels].filter(x => x.family === f); return !!list.length && <optgroup key={f} label={familyData(f)?.name ?? f}>{list.map(x => <option key={x.path} value={x.name}>{x.name}</option>)}</optgroup>; })}
         </select></label>}
+      <div className="movie-music-brief" data-movie-loras>
+        <strong className="movie-subtitle">{t('wizards.movie.loras.title')}</strong>
+        <p className="forge-note">{t('wizards.movie.loras.hint')}</p>
+        <MovieLoras value={movie.render?.loras ?? []} installed={(models ?? []).filter(x => x.category === 'loras' && x.family === loraFamilyOf(defaultFamily))} disabled={busy || autoRun} none={t('wizards.movie.loras.none')} onChange={list => change(m => setMovieLoras(m, list))}/>
+      </div>
       {!allLtx && <div className="movie-music-brief" data-movie-references>
         <MovieRefMods value={movie.refmods ?? []} library={refmodLibrary} onChange={list => change(m => setMovieRefmods(m, list))}/>
         <div className="wizards-row">
@@ -1738,18 +1744,9 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
                   onChange={e => { const v = Number(e.target.value); change(m => setShotSampling(m, g.id, { ...g.sampling, cfg: e.target.value === '' || !Number.isFinite(v) ? undefined : v })); }}/></label>
                 <span className="forge-note" data-movie-shot-sampling-note>{t('wizards.movie.shot.samplingNote', { steps: String(eff?.steps ?? '—'), cfg: String(eff?.cfg ?? '—') })}</span>
               </div>; })()}
-              {(g.loras ?? []).map(l => <div className="wizards-row" key={l.name} data-movie-lora={l.name}>
-                <select aria-label={t('wizards.movie.shot.loraName')} data-movie-lora-name value={l.name} disabled={!!g.locked}
-                  onChange={e => change(m => setShotLoras(m, g.id, (g.loras ?? []).map(x => x.name === l.name ? { ...x, name: e.target.value } : x)))}>
-                  <option value={l.name}>{l.name}{lorasFor(g).some(x => x.name === l.name) ? '' : ` — ${t('wizards.movie.shot.loraGone')}`}</option>
-                  {lorasFor(g).filter(x => x.name !== l.name && !(g.loras ?? []).some(y => y.name === x.name)).map(x => <option key={x.path} value={x.name}>{x.name}</option>)}
-                </select>
-                <input type="number" aria-label={t('wizards.movie.shot.loraStrength', { name: l.name })} data-movie-lora-strength min={LORA_STRENGTH[0]} max={LORA_STRENGTH[1]} step={0.05} value={l.strength} disabled={!!g.locked}
-                  onChange={e => { const v = Number(e.target.value); if (Number.isFinite(v)) change(m => setShotLoras(m, g.id, (g.loras ?? []).map(x => x.name === l.name ? { ...x, strength: v } : x))); }}/>
-                <button type="button" className="forge-ghost" data-movie-lora-remove disabled={!!g.locked} aria-label={t('wizards.movie.shot.loraRemove', { name: l.name })} onClick={() => change(m => setShotLoras(m, g.id, (g.loras ?? []).filter(x => x.name !== l.name)))}>{t('wizards.movie.castRemove')}</button>
-              </div>)}
-              {(() => { const free = lorasFor(g).find(x => !(g.loras ?? []).some(l => l.name === x.name)); return <button type="button" className="forge-ghost" data-movie-lora-add disabled={!!g.locked || !free || (g.loras?.length ?? 0) >= 8} title={lorasFor(g).length ? undefined : t('wizards.movie.shot.noLora')}
-                onClick={() => free && change(m => setShotLoras(m, g.id, [...(g.loras ?? []), { name: free.name, strength: 1 }]))}>{t('wizards.movie.shot.loraAdd')}</button>; })()}
+              <strong className="movie-subtitle">{t('wizards.movie.loras.title')}</strong>
+              <MovieLoras value={g.loras ?? []} installed={lorasFor(g)} disabled={!!g.locked} none={t('wizards.movie.shot.noLora')} onChange={list => change(m => setShotLoras(m, g.id, list))}/>
+              {!!movieLorasFor(movie, g).length && <p className="forge-note" data-movie-lora-from-movie>{t('wizards.movie.loras.fromMovie', { names: movieLorasFor(movie, g).map(l => `${fileName(l.name)} (${l.strength})`).join(', ') })}</p>}
             </>}
           </details>
           <div className="wizards-row movie-button-group" data-movie-shot={g.id}>

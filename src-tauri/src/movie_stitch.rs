@@ -50,6 +50,8 @@ pub struct Clip {
     pub has_audio: bool,
     /// Frames kept when the clip is trimmed (`seconds` is then their length).
     pub frames: Option<u32>,
+    /// The sound runs a little past the picture (`seconds`) and is cut off there.
+    pub tail: bool,
 }
 #[derive(Debug, PartialEq)]
 pub struct Plan {
@@ -120,11 +122,16 @@ pub fn plan(req: &StitchRequest) -> Result<Plan, String> {
         if clips.is_empty() {
             (width, height) = (info.width, info.height);
         }
+        // FFmpeg 6.1 never ends a blend with a sound stream that is empty, and a trimmed clip without sound cuts the film short.
+        let has_audio = info.audio_streams > 0 && holds_sound(&path);
+        let picture = (has_audio && frames.is_none())
+            .then(|| short_tail(&path))
+            .flatten();
         clips.push(Clip {
-            seconds: frames.map_or(seconds, |f| f64::from(f) / 24.0),
-            // FFmpeg 6.1 never ends a blend with a sound stream that is empty, and a trimmed clip without sound cuts the film short.
-            has_audio: info.audio_streams > 0 && holds_sound(&path),
+            seconds: frames.map_or(picture.unwrap_or(seconds), |f| f64::from(f) / 24.0),
+            has_audio,
             frames,
+            tail: picture.is_some(),
             path,
         });
     }
@@ -139,18 +146,29 @@ pub fn plan(req: &StitchRequest) -> Result<Plan, String> {
         seconds,
     })
 }
+/// Sound is stored in whole blocks (21 ms for AAC), so it often ends just after the picture. At a cut the picture then stood still for
+/// that time, and the film no longer had 24 frames in every second. Longer sound is there on purpose and is kept.
+const TAIL: f64 = 0.1;
+/// The picture's length, when the sound is longer than it by no more than such a block.
+fn short_tail(path: &Path) -> Option<f64> {
+    let picture = stream_facts(path, "v:0")?.seconds;
+    let over = stream_facts(path, "a:0")?.seconds - picture;
+    (over > 0.0005 && over < TAIL).then_some(picture)
+}
 /// The FFmpeg filter graph; outputs `[vout]` and `[aout]`.
 pub fn graph(p: &Plan) -> String {
     let (w, h) = (p.width, p.height);
     let mut g: Vec<String> = Vec::new();
     for (i, c) in p.clips.iter().enumerate() {
-        let (cut, quiet) = c.frames.map_or_else(Default::default, |f| {
-            (
-                format!(",trim=end_frame={f}"),
-                // Sound of exactly the same length: a soundtrack that ends early is filled up.
-                format!(",apad,atrim=end={:.6}", c.seconds),
-            )
-        });
+        let cut = c
+            .frames
+            .map_or_else(String::new, |f| format!(",trim=end_frame={f}"));
+        // Sound of exactly the same length: a soundtrack that ends early is filled up.
+        let quiet = if c.frames.is_some() || c.tail {
+            format!(",apad,atrim=end={:.6}", c.seconds)
+        } else {
+            String::new()
+        };
         g.push(format!(
             "[{i}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24{cut},format=yuv420p,setsar=1,settb=AVTB[v{i}]"
         ));

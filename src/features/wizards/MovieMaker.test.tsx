@@ -730,7 +730,7 @@ it('every shot can have its own model and LoRAs; continued shots inherit; the ha
   const own = box('seg-3').querySelector('[data-movie-shot-own-model]') as HTMLSelectElement;
   expect([...own.options].map(o => o.textContent)).toEqual(['Default (h3_turbo.safetensors)', 'h3_turbo.safetensors', 'h3_other.safetensors']);
   fireEvent.change(own, { target: { value: 'h3_other.safetensors' } });
-  fireEvent.click(box('seg-3').querySelector('[data-movie-lora-add]')!);
+  fireEvent.change(box('seg-3').querySelector('[data-movie-lora-add]')!, { target: { value: 'MiniMaxH3/style-a.safetensors' } });
   const row = () => box('seg-3').querySelector('[data-movie-lora]')!;
   expect(row().getAttribute('data-movie-lora')).toBe('MiniMaxH3/style-a.safetensors'); // only LoRAs of this model's family are offered
   const names = [...(row().querySelector('[data-movie-lora-name]') as HTMLSelectElement).options].map(o => o.value);
@@ -770,7 +770,7 @@ it('a scene can use an LTX model: its own LoRAs and inputs, no seamless join, ha
     const sel = q(`[data-movie-transition="${id}"]`) as HTMLSelectElement;
     expect([sel.value, (sel.querySelector('option[value="seamless"]') as HTMLOptionElement).disabled]).toEqual(['cut', true]);
   }
-  fireEvent.click(inScene('seg-2', '[data-movie-lora-add]'));
+  fireEvent.change(inScene('seg-2', '[data-movie-lora-add]'), { target: { value: 'ltx-style.safetensors' } });
   expect([...(inScene('seg-2', '[data-movie-lora-name]') as unknown as HTMLSelectElement).options].map(o => o.value)).toEqual(['ltx-style.safetensors']);
   // Its inputs offer every LTX role; the source clip brings its strength.
   fireEvent.click(inScene('seg-2', '[data-movie-scene-inputs-open]'));
@@ -835,7 +835,7 @@ it('a LoRA or model that is no longer installed blocks that shot with its name',
   await waitFor(() => expect(q('[data-movie-llm]')).toBeTruthy());
   await planAll('[data-movie-plan-run]');
   fireEvent.click(q('[data-movie-plan-apply]'));
-  fireEvent.click(inScene('seg-3', '[data-movie-lora-add]'));
+  fireEvent.change(inScene('seg-3', '[data-movie-lora-add]'), { target: { value: 'MiniMaxH3/style-a.safetensors' } });
   view.rerender(ui([h3]));
   fireEvent.click(inScene('seg-3', '[data-movie-shot-make]'));
   expect(q('[data-movie-error]').textContent).toBe('A LoRA chosen for this shot is not installed: MiniMaxH3/style-a.safetensors');
@@ -3341,3 +3341,17 @@ it('says that FFmpeg is missing before anything is started, leads to where it is
   there = true;
   await waitFor(() => expect(mainButton().disabled).toBe(false), { timeout: 7000 });
 }, 10000);
+
+it('LoRAs for the whole film reach every scene, and a scene can add its own or change one', async () => {
+  localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ dirty: false, movie: applyPlan(setBrief(newMovie('movie-lora', 'Film'), { story: 's' }), { lore: 'L', segments: [{ title: 'A', prompt: 'a', seconds: 5, continuous: false, dialogue: [] }, { title: 'B', prompt: 'b', seconds: 4, continuous: false, dialogue: [] }] }) }));
+  const words = { ...loraA, triggerWords: ['neon noir'] }, onPrepare = await guided({ models: [h3, words, loraB] });
+  const film = (sel: string) => q(`[data-movie-loras] ${sel}`);
+  fireEvent.change(film('[data-movie-lora-add]'), { target: { value: loraA.name } });
+  fireEvent.change(film('[data-movie-lora-strength]'), { target: { value: '0.7' } });
+  expect(film('[data-movie-lora-words]').textContent).toContain('neon noir');
+  expect(inScene('seg-1', '[data-movie-lora-from-movie]').textContent).toBe('From the whole film: style-a.safetensors (0.7)');
+  fireEvent.change(inScene('seg-1', '[data-movie-lora-add]'), { target: { value: loraB.name } });
+  fireEvent.click(inScene('seg-1', '[data-movie-shot-prepare]'));
+  await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1));
+  expect(onPrepare.mock.calls[0][0].loras).toEqual([{ name: loraA.name, strength: 0.7 }, { name: loraB.name, strength: 1 }]);
+});

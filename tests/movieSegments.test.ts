@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { completeItem, manifestProblem, newMovie, setBrief, setSceneInputs, type SceneRef } from '../src/lib/movieManifest.ts';
+import { sceneLoras, setMovieLoras, setMovieModel, completeItem, manifestProblem, newMovie, setBrief, setSceneInputs, type SceneRef } from '../src/lib/movieManifest.ts';
 import { applyPlan, type StoryPlan } from '../src/lib/movieStory.ts';
 import { movieCanvas, recordShotRun, shotHandoff, shotPrompt } from '../src/lib/movieSegments.ts';
 
@@ -161,4 +161,21 @@ test('a chain of continued shots cannot take the music as audio reference', () =
   const found = chainOf(m, 'seg-1')!;
   assert.deepEqual(chainHandoff(m, found.chain, found.index, model, true, src, undefined, true), { blocked: 'wizards.movie.shot.audioNoChain' });
   assert.ok('handoff' in chainHandoff(m, found.chain, found.index, model, true, src, undefined, false));
+});
+
+test('the film\'s LoRAs come first, a scene adds, changes or switches off, and another kind of model gets none', () => {
+  let m = film();
+  m = setMovieLoras(m, [{ name: 'style', strength: 0.7 }, { name: 'style', strength: 2 }, { name: 'grain', strength: 9 }]);
+  const scene = (n: number) => m.items.filter(i => i.kind === 'segment')[n];
+  assert.deepEqual(m.render?.loras, [{ name: 'style', strength: 0.7 }, { name: 'grain', strength: 4 }]);
+  assert.equal(manifestProblem(m), undefined);
+  m = setShotLoras(m, scene(0).id, [{ name: 'own', strength: 1 }, { name: 'grain', strength: 0 }]);
+  assert.deepEqual(sceneLoras(m, scene(0)), [{ name: 'style', strength: 0.7 }, { name: 'own', strength: 1 }]);
+  assert.deepEqual(sceneLoras(m, scene(1)), [{ name: 'style', strength: 0.7 }, { name: 'grain', strength: 4 }]);
+  m = setShotModel(m, scene(1).id, 'ltx.safetensors', 'ltx-2');
+  assert.deepEqual(sceneLoras(m, scene(1)), []);
+  assert.equal(setMovieModel(m, 'other-h3.safetensors').render?.loras?.length, 2);
+  assert.equal(setMovieModel(m, 'ltx.safetensors', 'ltx-2').render?.loras, undefined);
+  assert.equal(setMovieLoras(m, []).render?.loras, undefined);
+  assert.equal(manifestProblem({ ...m, render: { source: 'movie', loras: [{ name: '', strength: 1 }] } }), 'bad render settings');
 });

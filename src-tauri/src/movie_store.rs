@@ -167,6 +167,25 @@ fn refmods_ok(v: &Value) -> bool {
             })
     })
 }
+/// A LoRA list of a scene, the music or the whole movie: named once each, strength within the limits.
+fn loras_ok(l: &Value) -> bool {
+    l.as_array().is_some_and(|a| {
+        let names: HashSet<&str> = a
+            .iter()
+            .filter_map(|x| x.get("name").and_then(Value::as_str))
+            .collect();
+        a.len() <= MAX_LORAS
+            && names.len() == a.len()
+            && a.iter().all(|x| {
+                x.get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| (1..=300).contains(&n.len()) && !n.contains('\0'))
+                    && x.get("strength")
+                        .and_then(Value::as_f64)
+                        .is_some_and(|s| s.is_finite() && (-4.0..=4.0).contains(&s))
+            })
+    })
+}
 /// A Dial Rack: at most eight rows the video compiler accepts.
 fn dials_ok(v: &Value) -> bool {
     v.as_array().is_some_and(|a| {
@@ -212,9 +231,10 @@ fn sampling_ok(v: &Value, extra: &[&str]) -> bool {
 }
 /// Same rules as `movieManifest.ts::renderProblem`.
 fn render_ok(v: &Value) -> bool {
-    sampling_ok(v, &["source", "model", "family", "resolution", "dials", "speed"])
+    sampling_ok(v, &["source", "model", "family", "resolution", "dials", "loras", "speed"])
         && v.get("speed").is_none_or(|s| s == "normal" || s == "fast" || s == "overdrive")
         && v.get("dials").is_none_or(dials_ok)
+        && v.get("loras").is_none_or(loras_ok)
         && v["source"]
             .as_str()
             .is_some_and(|s| s == "movie" || s == "generate")
@@ -501,23 +521,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
         .any(|k| i.get(*k).is_some());
         // LoRAs belong to a shot's model or to the generated music bed's model.
         if let Some(l) = i.get("loras") {
-            let ok = (kind == "segment" || kind == "music")
-                && l.as_array().is_some_and(|a| {
-                    let names: HashSet<&str> = a
-                        .iter()
-                        .filter_map(|x| x.get("name").and_then(Value::as_str))
-                        .collect();
-                    a.len() <= MAX_LORAS
-                        && names.len() == a.len()
-                        && a.iter().all(|x| {
-                            x.get("name")
-                                .and_then(Value::as_str)
-                                .is_some_and(|n| (1..=300).contains(&n.len()) && !n.contains('\0'))
-                                && x.get("strength")
-                                    .and_then(Value::as_f64)
-                                    .is_some_and(|s| s.is_finite() && (-4.0..=4.0).contains(&s))
-                        })
-                });
+            let ok = (kind == "segment" || kind == "music") && loras_ok(l);
             if !ok {
                 return Some("bad LoRAs (shots and the music only)");
             }
