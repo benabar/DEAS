@@ -5,7 +5,11 @@
 - **Logic** (`lib/movieGuide.ts`): what each kind asks for, which step is open, the next action of the one-button run, no action tried in a loop, no scene of the user replaced without asking (8 tests).
 - **Interface**, fixture planner: idea to plan and stop there; idea to the first scene handed to Generate in one press; own scenes keep their text until the plan is accepted; an unusable plan stops the run once, with the reason; Stop during a slow answer; a used plan changed by an instruction; a failed scene offered again (7 new tests; 137 wizard tests).
 - **Debug build** with an isolated profile, German and English, 1600x1000 and 1280x760: first screen, checklist, media picker from the checklist, scenes half made, film made. The finished film was first cut off by the button bar and therefore black; it is now at most 34 % of the window high and plays at both sizes.
-- **Not checked:** a real run with a language model and a graphics card from the idea or a song to the film, Windows, clicks by a person.
+- **Real run from an idea, one press** (Linux, 32 GB test GPU with another model holding 20 GB; 35B planner on a server; v6 turbo INT8): two sentences to a 29 s film of two scenes in 7:18, of it 1:45 planning and prompts. The story is told in full, with the same woman throughout.
+- **Real music video, one press:** 40 s of song and one picture. Song read and cut, picture described, three scenes planned in about 2 minutes (Linux, planner on the server). Made on Windows (16 GB card) in 11:24, twice; the sound lies 0 ms beside the song.
+- **Found by these runs and fixed:** the first model of a list was taken; *Change* beside the video model led nowhere; the question about sending pictures came late and blocked everything; without FFmpeg only "try again in a moment"; the song's length was not read again after FFmpeg was installed; the singer looked like the lyrics (the planner of a fixed scene list never got the media notes). After the last fix the singer is the one of the picture in all three scenes.
+- **Autosave and removal:** Rust and interface tests; FFmpeg installed from the checklist on Windows, then on without a restart.
+- **Not checked:** one press on Windows including the planner (the plan came from Linux, and the second film used DEAS's own prompt layout because no language model was set up there), clicks by a person, lips judged by an eye.
 
 ## LTX 2.5 decoding on 16 GB under Windows (UX-34i, 0.4.36, 2026-12-26)
 

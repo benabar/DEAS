@@ -80,7 +80,7 @@ it('edits the brief and the scenes timeline (+, −, lengths), saves, and reopen
   await waitFor(() => expect(q('[data-movie-note]')).toBeTruthy());
   // Fresh movie, then reopen the saved one: only list/open/save/check commands ran, no job command.
   fireEvent.click(q('[data-movie-new]'));
-  expect((q('[data-movie-title]') as HTMLInputElement).value).toBe('');
+  await waitFor(() => expect((q('[data-movie-title]') as HTMLInputElement).value).toBe(''));
   fireEvent.click(await waitFor(() => { const b = q(`[data-movie-open="${saved.id}"]`); expect(b).toBeTruthy(); return b; }));
   await waitFor(() => expect((q('[data-movie-title]') as HTMLInputElement).value).toBe('Chase'));
   expect(document.querySelectorAll('[data-movie-scene-card]')).toHaveLength(2);
@@ -1308,6 +1308,7 @@ it('the movie survives leaving the tab or restarting: the working draft is resto
   expect(q('[data-movie-dirty]')).toBeTruthy();
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   fireEvent.click(q('[data-movie-new]'));
+  await waitFor(() => expect((q('[data-movie-title]') as HTMLInputElement).value).toBe(''));
   cleanup();
   render(<I18nProvider><MovieMaker/></I18nProvider>);
   expect((q('[data-movie-title]') as HTMLInputElement).value).toBe('');
@@ -1615,7 +1616,7 @@ it('deferred film and mix completions do not mark the draft complete after assem
   expect(q('[data-movie-note]').textContent).toContain('the movie changed in the meantime');
   expect((q('[data-movie-new]') as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(q('[data-movie-new]'));
-  expect((q('[data-movie-title]') as HTMLInputElement).value).toBe('');
+  await waitFor(() => expect((q('[data-movie-title]') as HTMLInputElement).value).toBe(''));
   expect([q('[data-movie-dirty]'), q('[data-movie-note]')]).toEqual([null, null]);
 });
 
@@ -2965,6 +2966,7 @@ it('a finished plan survives leaving the tab, and New or Open ask before it is t
   await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
   const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByText('New movie'));
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
   expect(ask).toHaveBeenCalledTimes(1);
   expect(q('[data-movie-plan-apply]')).toBeTruthy();
   ask.mockRestore();
@@ -3026,10 +3028,20 @@ it('an edit made while the movie is being saved still counts as unsaved', async 
   answer();
   await waitFor(() => expect(Object.keys(stored)).toHaveLength(1));
   await act(async () => { await new Promise(r => setTimeout(r, 20)); });
-  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  // *New* saves the edit first and has nothing to ask; it asks when that fails.
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false), written = calls('native_movie_save').length;
+  const saving = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => { if (command === 'native_movie_save') throw 'MOVIE_WRITE'; return saving(command, args); });
   fireEvent.click(screen.getByText('New movie'));
-  expect(ask).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
   expect(title().value).toBe('Second');
+  expect([q('[data-movie-save]').hidden, q('[data-movie-error]').textContent]).toEqual([false, 'The movie could not be saved. MOVIE_WRITE']);
+  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_movie_save' ? 'x' : command === 'native_movie_list' ? { movies: [], damaged: 0 } : saving(command, args));
+  fireEvent.click(screen.getByText('New movie'));
+  await waitFor(() => expect(title().value).toBe(''));
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(calls('native_movie_save').at(-1)!.manifest as string).title).toBe('Second');
+  expect(calls('native_movie_save').length).toBeGreaterThan(written);
   ask.mockRestore();
 });
 
@@ -3096,9 +3108,9 @@ it('scenes take RefMods and dials of the movie or their own, and hand them to Ge
 // --- the guided way ---
 const shownStep = () => document.querySelector('[data-movie-step-open][aria-expanded="true"]')?.getAttribute('data-movie-step-open');
 const mainButton = () => q('[data-movie-main]') as HTMLButtonElement;
-const guided = async (props: Record<string, unknown> = {}) => {
+const guided = async (props: Record<string, unknown> = {}, provider = 'local') => {
   llmReply = answer; llmBase = 'http://127.0.0.1:11434'; generated = [];
-  planMock([{ id: 'qwen.gguf', provider: 'local', name: 'qwen' }]);
+  planMock([{ id: 'qwen.gguf', provider, name: 'qwen' }]);
   const onPrepare = vi.fn();
   render(<I18nProvider><MovieMaker root="/env" endpoint="http://backend" models={[h3] as any} onPrepare={onPrepare} {...props}/></I18nProvider>);
   return onPrepare;
@@ -3246,3 +3258,86 @@ it('the app search opens the way to a control behind the first question, in a cl
   revealTarget('[data-movie-plan-run]');
   expect([shownStep(), (q('[data-movie-by-hand]') as HTMLDetailsElement).open]).toEqual(['plan', true]);
 });
+
+it('saves by itself under a name of its own, and a saved movie can be taken off the list', async () => {
+  const removed: string[] = [], previous = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => { if (command === 'native_movie_remove') { const id = (args as any).id; removed.push(id); delete stored[id]; return null; } return previous(command, args); });
+  view();
+  await act(async () => { await new Promise(r => setTimeout(r, 1700)); });
+  expect(calls('native_movie_save')).toEqual([]); // an empty movie is not worth a file
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'A woman walks through a rainy city at night and finds a camera.' } });
+  expect(q('[data-movie-dirty]').textContent).toBe('Saving …');
+  await waitFor(() => expect(q('[data-movie-kept]')?.textContent).toBe('Saved automatically'), { timeout: 3000 });
+  expect(calls('native_movie_save')).toHaveLength(1);
+  const [id] = Object.keys(stored);
+  expect(JSON.parse(stored[id]).title).toBe('A woman walks through a rainy city at …');
+  // The open movie is not offered for removal, another one is; the file goes only after a yes.
+  await waitFor(() => expect(q(`[data-movie-saved-item="${id}"]`)).toBeTruthy());
+  expect(q('[data-movie-remove]')).toBeNull();
+  fireEvent.click(q('[data-movie-new]'));
+  await waitFor(() => expect(q(`[data-movie-remove="${id}"]`)).toBeTruthy());
+  const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fireEvent.click(q('[data-movie-remove]')); expect(removed).toEqual([]);
+  fireEvent.click(q('[data-movie-remove]'));
+  await waitFor(() => expect(q('[data-movie-none]')).toBeTruthy());
+  expect(removed).toEqual([id]);
+  ask.mockRestore();
+});
+
+it('begins with a fitting planner and video model, and remembers the ones chosen', async () => {
+  const video = [{ ...h3, name: 'a_plain.safetensors', path: '/m/a_plain.safetensors' }, { ...h3, name: 'b_turbo.safetensors', path: '/m/b_turbo.safetensors' }];
+  llmBase = 'http://127.0.0.1:11434';
+  planMock([{ id: 'PromptForge-H3-4B.gguf', provider: 'local', name: 'writer' }, { id: 'big', provider: 'ollama', name: 'big' }, { id: 'other', provider: 'ollama', name: 'other' }]);
+  const show = () => { cleanup(); localStorage.removeItem('deas.pref.wizards.movie.draft'); render(<I18nProvider><MovieMaker root="/env" models={video as any} onPrepare={vi.fn()}/></I18nProvider>); };
+  const chosen = () => [(q('[data-movie-llm]') as HTMLSelectElement).value, (q('[data-movie-shot-model]') as HTMLSelectElement).value];
+  show();
+  await waitFor(() => expect(chosen()).toEqual(['ollama:big', 'b_turbo.safetensors']));
+  fireEvent.change(q('[data-movie-llm]'), { target: { value: 'ollama:other' } });
+  fireEvent.change(q('[data-movie-shot-model]'), { target: { value: 'a_plain.safetensors' } });
+  show();
+  await waitFor(() => expect(chosen()).toEqual(['ollama:other', 'a_plain.safetensors']));
+});
+
+it('asks once at the press about a planner on another machine, pictures included, and not again when told so', async () => {
+  const pressed = async () => {
+    cleanup(); localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ dirty: false, movie: addMedia(setBrief(newMovie('movie-far', 'Far'), { story: 'Anna runs.' }), [{ path: '/in/anna.png', media: 'image' }]) }));
+    const onPrepare = await guided({}, 'ollama'); llmBase = 'https://llm.example.org:8443';
+    const previous = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_analysis_describe' ? { text: 'x', description: 'Anna', characters: [], suggested: [], unknown: [], doubtful: '', cast: [], stopped: false } : previous(command, args));
+    await waitFor(() => expect(mainButton().disabled).toBe(false));
+    fireEvent.click(mainButton());
+    return onPrepare;
+  };
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x'], { type: 'image/png' }), arrayBuffer: async () => new ArrayBuffer(1) })));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  await pressed();
+  await waitFor(() => expect(q('[data-movie-remote]')).toBeTruthy());
+  expect(q('[data-movie-remote]').textContent).toContain('1 picture(s) or clip frame(s) go to llm.example.org:8443');
+  expect([calls('native_analysis_describe').length, generated.length]).toEqual([0, 0]);
+  fireEvent.click(q('[data-movie-remote-trust]')); fireEvent.click(q('[data-movie-remote-send]'));
+  await waitFor(() => expect(q('[data-movie-note]')?.textContent).toContain('The plan is ready.'), { timeout: 4000 });
+  await pressed();
+  await waitFor(() => expect(q('[data-movie-note]')?.textContent).toContain('The plan is ready.'), { timeout: 4000 });
+  expect(q('[data-movie-remote]')).toBeNull();
+  expect(confirm).not.toHaveBeenCalled();
+  confirm.mockRestore(); vi.unstubAllGlobals();
+});
+
+it('says that FFmpeg is missing before anything is started, leads to where it is installed, and notices when it is there', async () => {
+  await guided();
+  const previous = vi.mocked(invoke).getMockImplementation()!; let there = false;
+  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_environment_info' ? { tools: [{ id: 'ffmpeg', source: there ? 'managed' : 'missing', missing: there ? [] : ['ffmpeg', 'ffprobe'], installable: true }] } : previous(command, args));
+  cleanup(); render(<I18nProvider><MovieMaker root="/env" endpoint="http://backend" models={[h3] as any} onPrepare={vi.fn()}/></I18nProvider>);
+  fireEvent.click(q('[data-movie-kind="film"]'));
+  fireEvent.change(q('[data-movie-story]'), { target: { value: 'Anna runs.' } });
+  await waitFor(() => expect(q('[data-movie-bar-head]').textContent).toBe('FFmpeg is missing; it cuts the song and joins the film.'));
+  expect(mainButton().disabled).toBe(true);
+  const opened: string[] = []; const hear = (e: Event) => opened.push((e as CustomEvent).detail);
+  window.addEventListener('deas:show-parts', hear);
+  fireEvent.click(q('[data-movie-need-do="ffmpeg"]'));
+  window.removeEventListener('deas:show-parts', hear);
+  expect(opened).toEqual(['ffmpeg']);
+  there = true;
+  await waitFor(() => expect(mainButton().disabled).toBe(false), { timeout: 7000 });
+}, 10000);

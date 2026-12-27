@@ -30,6 +30,8 @@ describe('what is asked for', () => {
     // Scenes written by hand need no planner; without Prompt Forge DEAS uses its own layout.
     expect(needs(scenes(1, 'x'), 'film', { ...env, planner: false }).planner).toBe('hint');
     expect(needs(told(), 'film', { ...env, forge: 'why' }).forge).toBe('hint');
+    // FFmpeg is only mentioned where it is missing.
+    expect([needs(told(), 'film').ffmpeg, needs(told(), 'film', { ...env, ffmpeg: true }).ffmpeg, needs(told(), 'film', { ...env, ffmpeg: false }).ffmpeg]).toEqual([undefined, undefined, 'need']);
   });
 });
 

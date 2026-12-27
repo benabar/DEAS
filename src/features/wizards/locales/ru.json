@@ -110,7 +110,7 @@
   "wizards.movie.opened": "Открыто. Ничего не запущено.",
   "wizards.movie.new": "Новый фильм",
   "wizards.movie.unsaved": "Несохранённые изменения",
-  "wizards.movie.discard": "Отменить несохранённые изменения этого фильма?",
+  "wizards.movie.discard": "Несохранённое изменение или ещё не использованный план будет потерян. Продолжить?",
   "wizards.movie.open": "Сохранённые фильмы",
   "wizards.movie.none": "Сохранённых фильмов пока нет.",
   "wizards.movie.savedInfo": "Элементов: {items} · {seconds} с",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "Ваш фильм готов.",
   "wizards.movie.guide.filmNote": "Не нравится сцена? Нажмите на неё и переделайте только её.",
   "wizards.movie.guide.planReady": "План готов. Посмотрите сцены, затем сделайте фильм.",
-  "wizards.movie.guide.stuck": "DEAS не смог продолжить сам. Проверьте отмеченное выше и нажмите кнопку ещё раз."
+  "wizards.movie.guide.stuck": "DEAS не смог продолжить сам. Проверьте отмеченное выше и нажмите кнопку ещё раз.",
+  "wizards.movie.savedAuto": "Сохранено автоматически",
+  "wizards.movie.saving": "Сохранение …",
+  "wizards.movie.saveFailed": "Не удалось сохранить фильм.",
+  "wizards.movie.removeNamed": "Убрать {name} из списка",
+  "wizards.movie.removeConfirm": "Убрать «{name}» из списка? Клипы и фильм останутся на диске; файл проекта переместится в папку «removed» рядом с сохранёнными фильмами.",
+  "wizards.movie.guide.send": "Ваша идея или текст песни и план отправляются на {host}, где языковая модель пишет фильм. Файлы не отправляются.",
+  "wizards.movie.guide.sendPictures": "Ваша идея или текст песни, план и картинки или кадры клипов ({count}) отправляются на {host}, где языковая модель описывает их и пишет фильм. Песня и другие файлы не отправляются.",
+  "wizards.movie.guide.askNoMore": "Больше не спрашивать для {host}",
+  "wizards.movie.guide.need.ffmpeg.need": "Не хватает FFmpeg; он режет песню и собирает фильм."
 }

@@ -17,6 +17,7 @@ import { speedOf, speeds, type Speed } from '../../lib/overdrive';
 import { MOVIE_RESOLUTIONS, modelVariant, movieExact, movieRender, movieSize, shotSampling } from '../../lib/movieRender';
 import { SHOT_FAMILY } from '../../lib/movieSegments';
 import { aceLanguages } from '../../lib/musicIntent';
+import { showPartsEvent, type NativeEnvironmentInfo } from '../../lib/setup';
 import { forgetPref, isString, rawPref, readPref, usePref, writePref } from '../../lib/preferences';
 import { cancelForge, forgeError, forgeModels, nativeForgeCancel, type ForgeModels } from '../../lib/forge';
 import { forgeMusic, musicWriterApplies } from '../../lib/movieMusicForge';
@@ -52,7 +53,7 @@ import { GUIDE_STEPS, MOVIE_KINDS, guideNeeds, guideStage, movieKind, nextGuideA
 import '../downloads/installedGallery.css';
 import builtinFamilies from '../../families/builtin.json' with { type: 'json' };
 import { findInLibrary, modelsForFamilies, type WizardHandoff, type WizardModel, type WizardRun } from '../../lib/wizards';
-import { checkMovie, listMovies, newMovieId, openMovie, keepUnreadableDraft, saveMovie, type MovieCheck, type MovieList } from '../../lib/movies';
+import { checkMovie, listMovies, movieHasContent, movieName, newMovieId, openMovie, keepUnreadableDraft, removeMovie, saveMovie, type MovieCheck, type MovieList } from '../../lib/movies';
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 /** The movie being edited survives leaving the tab, switching wizards and restarting the app (saved movies stay explicit files). */
@@ -105,8 +106,23 @@ const languageLabel = (code: string, locale: string) => { try { return `${new In
  * submits a job or analyses a picture, and reopening a saved movie never resumes anything.
  */
 const PLAN_FAMILY = 'minimax-h3';
-/** The movie's default video model: the chosen one, else the first installed of its family (MiniMax H3 unless the movie is made with LTX). */
-const movieModel = (m: MovieManifest, all: readonly WizardModel[]) => { const list = modelsForFamilies([m.render?.family ?? 'minimax-h3'], all); return list.find(x => x.name === m.render?.model) ?? list[0]; };
+/** Servers the user said not to be asked about again (host and port). */
+const TRUSTED_KEY = 'wizards.movie.trustedServers';
+const isHosts = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 50 && v.every(x => typeof x === 'string');
+/** Whether something may go to this planner only after a question. */
+const mustAsk = (where: { remote: boolean; host: string }) => where.remote && !readPref(TRUSTED_KEY, [], isHosts).includes(where.host);
+/** The video model and the planner chosen last, for the next movie. */
+const LAST_MODEL_KEY = 'wizards.movie.lastModel', LAST_LLM_KEY = 'wizards.movie.lastLlm';
+/** The movie's default video model: the chosen one, else the one chosen last, else a turbo variant, else the first of its family (MiniMax H3 unless the movie is made with LTX). */
+const movieModel = (m: MovieManifest, all: readonly WizardModel[]) => {
+  const family = m.render?.family ?? 'minimax-h3', list = modelsForFamilies([family], all), last = readPref(LAST_MODEL_KEY, '', isString);
+  return list.find(x => x.name === m.render?.model) ?? list.find(x => x.name === last) ?? list.find(x => !!modelVariant(family, x.name)) ?? list[0];
+};
+/** The planner to begin with: the one chosen last, else Prompt Forge's model, else the first that is not one of Prompt Forge's own prompt writers. */
+const firstPlanner = (list: readonly LlmModel[]): string => {
+  const keys = list.map(m => `${m.provider}:${m.id}`), wanted = [readPref(LAST_LLM_KEY, '', isString), readPref('forge.model', '', isString)];
+  return wanted.find(k => keys.includes(k)) ?? keys.find(k => !/promptforge/i.test(k)) ?? keys[0] ?? '';
+};
 const familyData = (id: string) => (builtinFamilies as { id: string; name: string; loraFamily?: string }[]).find(f => f.id === id);
 /** The family a model family's LoRAs are listed under (LTX 2.5 takes LTX 2.3's). */
 const loraFamilyOf = (id: string) => familyData(id)?.loraFamily ?? id;
@@ -232,7 +248,10 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   // What the continuity review of the shown proposal found (null = no review ran).
   const [continuity, setContinuity] = useState<{ scene: number; problem: string; fixed: boolean }[] | null>(keptPlan?.continuity ?? null);
   const [planning, setPlanning] = useState(false);
-  const [ask, setAsk] = useState<{ host: string; chars: number; scenes: number; mode: PlanMode | 'music' } | null>(null);
+  const [ask, setAsk] = useState<{ host: string; chars: number; scenes: number; mode: PlanMode | 'music'; /** Asked once for the whole one-button run, its pictures included. */ goal?: GuideRun['goal']; pictures?: number } | null>(null);
+  const [askNoMore, setAskNoMore] = useState(false);
+  /** The server the run under way may send to: allowed once at its start. */
+  const granted = useRef('');
   const [musicCheck, setMusicCheck] = useState<MusicCheck | null>(null);
   const [musicReplace, setMusicReplace] = useState(false);
   const [check, setCheck] = useState<PlanCheck | null>(keptPlan?.check ?? null);
@@ -409,7 +428,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   useEffect(() => {
     if (!native || !root) { setLlm([]); return; }
     let alive = true;
-    listPlannerModels(root).then(list => { if (alive) { setLlm(list); setLlmKey(k => k || (list[0] ? `${list[0].provider}:${list[0].id}` : '')); } }, () => { if (alive) setLlm([]); });
+    listPlannerModels(root).then(list => { if (alive) { setLlm(list); setLlmKey(k => k || firstPlanner(list)); } }, () => { if (alive) setLlm([]); });
     return () => { alive = false; };
   }, [native, root]);
   const llmModel = llm?.find(m => `${m.provider}:${m.id}` === llmKey);
@@ -535,7 +554,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     try {
       const where = await plannerDestination(root, llmModel);
       if (!current()) return;
-      if (where.remote) { if (!window.confirm(t('wizards.movie.plan.revise.remote', { host: where.host }))) return; logMovieNotice('plan-remote'); }
+      if (mustAsk(where)) { if (!window.confirm(t('wizards.movie.plan.revise.remote', { host: where.host }))) return; logMovieNotice('plan-remote'); }
       const view = jobView(movieRef.current, cur), base = withMovieTimes(cur.outline, view, cur.mode);
       const res = await requestRevision(root, llmModel, view, base, limits, cur.mode, wish, context, nextPlannerId());
       if (!current() || !jobRef.current) return;
@@ -756,7 +775,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const g = cur.items.find(i => i.id === id);
     const c = existingSceneContext(cur, id, g?.inputs ? inputsLine(g, !!sceneFamily(cur, g)) : 'none (text only)');
     if (!c) return;
-    try { const where = await plannerDestination(root, llmModel); if (draftRef.current !== startDraft || !still()) return; if (where.remote && !window.confirm(t('wizards.movie.scene.rewriteRemote', { host: where.host }))) return; }
+    try { const where = await plannerDestination(root, llmModel); if (draftRef.current !== startDraft || !still()) return; if (mustAsk(where) && !window.confirm(t('wizards.movie.scene.rewriteRemote', { host: where.host }))) return; }
     catch (e) { if (draftRef.current === startDraft) setError(e instanceof Error ? e.message : String(e)); return; }
     setRewriting(id); setSceneProposal(null); setError('');
     try {
@@ -767,13 +786,13 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     finally { if (draftRef.current === startDraft) setRewriting(''); }
   };
   // A model on another machine only ever receives the brief after the destination and contents are shown and confirmed here.
-  const begin = async (mode: PlanMode | 'music') => {
+  const begin = async (mode: PlanMode | 'music', guided = false) => {
     if ((mode === 'music' ? musicWriteBlocked : planBlocked) || !llmModel || !limits || !root) return;
     setError(''); setNote('');
     try {
       const where = await plannerDestination(root, llmModel);
       const sent = mode === 'music' ? musicPayload(movie) : plannerPayload(movie, limits, mode);
-      if (where.remote) setAsk({ host: where.host, chars: sent.disclosure.storyCharacters, scenes: sent.disclosure.scenes, mode }); else await run(mode);
+      if (mustAsk(where) && !(guided && granted.current === where.host)) setAsk({ host: where.host, chars: sent.disclosure.storyCharacters, scenes: sent.disclosure.scenes, mode }); else await run(mode);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   const [writingMusic, setWritingMusic] = useState(false);
@@ -823,6 +842,16 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   const musicPlan = mixPlan(movie);
   const mixRef = useRef<{ submitted: SubmittedMix } | null>(null);
   const [mixing, setMixing] = useState(false);
+  // FFmpeg times and cuts a song and joins the film; on Windows DEAS can install it (Backend tab). Looked at again until it is there.
+  const [ffmpeg, setFfmpeg] = useState<{ ok: boolean; hint: string } | undefined>();
+  useEffect(() => {
+    if (!native || !root || ffmpeg?.ok) return;
+    let alive = true;
+    const look = () => invoke<NativeEnvironmentInfo | null>('native_environment_info').then(i => { const x = i?.tools?.find(y => y.id === 'ffmpeg'); if (alive && x) setFfmpeg({ ok: !x.missing.length, hint: x.hint ?? '' }); }, () => undefined);
+    void look();
+    const timer = ffmpeg ? window.setInterval(look, 5000) : undefined;
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [native, root, ffmpeg?.ok]); // eslint-disable-line react-hooks/exhaustive-deps
   // Reference mode: the music goes to H3 as an audio reference of each cut shot (its slice of the track) instead of being mixed in afterwards.
   const referenceMode = musicPerScene(movie);
   const [trackInfo, setTrackInfo] = useState<{ path: string; seconds: number } | null>(null);
@@ -841,7 +870,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       if (next !== movieRef.current) updateMovie(next, latest.current.dirty);
     }, () => undefined);
     return () => { alive = false; };
-  }, [native, music?.file, musicOn(movie), movie.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [native, music?.file, musicOn(movie), movie.id, ffmpeg?.ok]); // eslint-disable-line react-hooks/exhaustive-deps
   const track = referenceMode && music?.file && trackInfo?.path === music.file && trackInfo.seconds ? trackInfo : undefined;
   const musicModels = models ? modelsForFamilies(MUSIC_FAMILIES, models) : [];
   const [musicPath, setMusicPath] = useState('');
@@ -963,7 +992,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     if (!owned.current) setMismatch(null);
     setPlanning(false); setWritingMusic(false); setDescribing(false); revisionRun.current += 1; setRevising(false); setInstruction('');
     stopWriting.current = true; stopForge(); cancelPlanner(); setWriting(null); setJob(null); setSceneProposal(null); setRewriting('');
-    setAsk(null); setCheck(null); setMusicCheck(null); setMusicReplace(false); setRewriteMade(false);
+    setAsk(null); setListening(false); setCheck(null); setMusicCheck(null); setMusicReplace(false); setRewriteMade(false);
     setGuide(null); setOpened(null); setLastPlan(null); setCutOff(null); setRefused([]); setInputsOpen(''); setPanel(null); setMediaSel([]); setBulkNote('');
   };
   const isSceneRunning = (id: string) =>
@@ -986,7 +1015,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     try {
       const where = await plannerDestination(root, llmModel);
       if (draftRef.current !== startDraft) return;
-      if (where.remote && !window.confirm(t('wizards.movie.media.remoteConfirm', { count: String(todo.length), host: where.host }))) return;
+      if (mustAsk(where) && !(missing && granted.current === where.host) && !window.confirm(t('wizards.movie.media.remoteConfirm', { count: String(todo.length), host: where.host }))) return;
     } catch (e) { if (draftRef.current === startDraft) setError(e instanceof Error ? e.message : String(e)); return; }
     setDescribing(true); setError('');
     let failed = '';
@@ -1001,18 +1030,37 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   };
   const gap = trackGap(movie);
   const newSceneSeconds = limits ? Math.min(limits.max, Math.max(limits.min, 5)) : 5;
-  const save = async () => {
-    setError(''); setNote('');
+  // The movie is saved by itself shortly after every change; the button is only there when that failed.
+  const [saveFailed, setSaveFailed] = useState(false);
+  /** Writes the movie as it is now; true when the file holds it. */
+  const store = async (): Promise<boolean> => {
     const cur = movieRef.current, startDraft = draftRef.current;
-    try { await saveMovie(cur.title.trim() ? cur : { ...cur, title: t('wizards.movie.untitled') }); if (draftRef.current === startDraft) { /* An edit or a finished scene that came in meanwhile is not in the file. */ if (movieRef.current === cur) { latest.current = { movie: cur, dirty: false }; setDirty(false); } setNote(t('wizards.movie.saved')); } await refresh(); }
-    catch (e) { if (draftRef.current === startDraft) setError(e instanceof Error ? e.message : String(e)); }
+    try {
+      await saveMovie({ ...cur, title: movieName(cur, t('wizards.movie.untitled')) });
+      // An edit or a finished scene that came in meanwhile is not in the file.
+      if (draftRef.current === startDraft && movieRef.current === cur) { latest.current = { movie: cur, dirty: false }; setDirty(false); }
+      if (draftRef.current === startDraft) setSaveFailed(false);
+      void refresh();
+      return movieRef.current === cur;
+    } catch (e) { if (draftRef.current === startDraft) { setSaveFailed(true); setError(`${t('wizards.movie.saveFailed')} ${e instanceof Error ? e.message : String(e)}`); } return false; }
   };
+  useEffect(() => {
+    if (!native || !dirty || !movieHasContent(movie)) return;
+    const id = window.setTimeout(() => void store(), 1500);
+    return () => window.clearTimeout(id);
+  }, [movie, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => { setError(''); setNote(''); if (await store()) setNote(t('wizards.movie.saved')); };
   /** A plan being written or waiting to be applied is work too: New and Open drop it with the movie. */
-  const unsaved = () => dirty || !!jobRef.current || !!check?.plan;
+  const planOpen = () => !!jobRef.current || !!check?.plan || !!guide;
+  /** Before another movie takes this one's place: it is saved first; asked is only when something would really be lost. */
+  const mayLeave = async (): Promise<boolean> => {
+    const unsaved = latest.current.dirty && movieHasContent(movieRef.current), kept = !unsaved || (native && await store());
+    return (kept && !planOpen()) || window.confirm(t('wizards.movie.discard'));
+  };
   const open = async (id: string) => {
     if (isStageBusy()) return;
-    if (unsaved() && !window.confirm(t('wizards.movie.discard'))) return;
     const req = ++openSeq.current;
+    if (!await mayLeave() || req !== openSeq.current || isStageBusy()) return;
     setError(''); setNote('');
     setGone(null);
     try {
@@ -1025,7 +1073,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       void checkMovie(id).then(c => { if (draftRef.current === openedDraft) setGone(c.missing.length || c.truncated ? c : null); }, () => { if (draftRef.current === openedDraft) setError(t('wizards.movie.check.failed')); });
     } catch (e) { if (req === openSeq.current) setError(e instanceof Error ? e.message : String(e)); }
   };
-  const fresh = () => { if (isStageBusy()) return; if (unsaved() && !window.confirm(t('wizards.movie.discard'))) return; openSeq.current += 1; resetDraftRunState(); updateMovie(newMovie(newMovieId(), ''), false, true); setGone(null); setError(''); setNote(''); forgetPref(DRAFT_KEY); };
+  const fresh = async () => { if (isStageBusy()) return; const req = ++openSeq.current; if (!await mayLeave() || req !== openSeq.current || isStageBusy()) return; setSaveFailed(false); resetDraftRunState(); updateMovie(newMovie(newMovieId(), ''), false, true); setGone(null); setError(''); setNote(''); forgetPref(DRAFT_KEY); };
   // Every scene is made with LTX (an empty movie: every scene will be), so its media are frames, not references.
   const allLtx = segments.length ? segments.every(g => familyOf(g)) : !!movie.render?.family;
   const pickMovieModel = (name: string) => {
@@ -1035,6 +1083,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     // Between H3 and LTX the scenes that follow the default lose their references and source clip; made and locked ones keep their model.
     const losing = !family === !movie.render?.family ? 0 : segments.filter(g => !g.model && !g.locked && g.state !== 'done' && (g.inputs?.refs?.length || g.inputs?.source)).length;
     if (losing && !window.confirm(t('wizards.movie.shot.modelDropInputs', { count: String(losing) }))) return;
+    writePref(LAST_MODEL_KEY, x.name);
     change(m => setMovieModel(m, x.name, family, videoModel?.name ?? m.render?.model));
   };
   const panelScene = panel?.kind === 'scene' ? segments.find(i => i.id === panel.id) : undefined;
@@ -1099,9 +1148,10 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   const kind = known ?? 'film', asked = choosing || !known;
   const [reader, setReader] = useState<boolean | undefined>();
   const [songRun, setSongRun] = useState(0);
+  const [listening, setListening] = useState(false);
   const songDone = useRef<(() => void) | null>(null);
   const [planFirst, setPlanFirst] = usePref<boolean>('wizards.movie.planFirst', true, (v): v is boolean => typeof v === 'boolean');
-  const needs = guideNeeds(movie, kind, { videoModel: models ? !!videoModel : native ? undefined : false, planner: llm ? !!llmModel : undefined, forge: forgeBlocked, reader: native ? reader : false });
+  const needs = guideNeeds(movie, kind, { ffmpeg: ffmpeg?.ok, videoModel: models ? !!videoModel : native ? undefined : false, planner: llm ? !!llmModel : undefined, forge: forgeBlocked, reader: native ? reader : false });
   const plan: GuidePlan = {
     ...(job ? { job: { failed: job.failed.length, written: job.written.filter(Boolean).length, waits: !!job.revision || outlineGaps(job.outline).length > 0 } } : {}),
     ...(check ? { check: check.plan ? 'plan' as const : 'unusable' as const } : {}),
@@ -1109,7 +1159,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   const thinking = planning || revising || !!writing || writingMusic || describing;
   const guideBusy = busy || autoRun || thinking || !!ask;
   const filmReady = step.kind === 'done' && !!finalClip;
-  const stage = guideStage(movie, { making: busy || autoRun, planning: thinking && !writingMusic && !(describing && !guide) || !!guide || !!ask, plan: check && !check.plan && !guide ? { ...plan, check: undefined } : plan, film: !!finalClip });
+  const stage = guideStage(movie, { making: busy || autoRun, planning: thinking && !writingMusic && !(describing && !guide) || (!!guide && !planReady(movie)) || !!ask, plan: check && !check.plan && !guide ? { ...plan, check: undefined } : plan, film: !!finalClip });
   // A step the user opened stays open until the movie moves on to another one.
   const [opened, setOpened] = useState<{ step: GuideStep; at: GuideStep } | null>(null);
   const shown = opened?.at === stage ? opened.step : stage;
@@ -1138,12 +1188,35 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     return () => window.removeEventListener('deas:reveal-movie', show);
   });
   const applyCheck = () => { if (!check?.plan) return; const plan = check.plan!; change(m => applyPlan(m, plan, { rewriteMade, ...checkOpts })); logMovieNotice('plan-applied'); setCheck(null); setRewriteMade(false); setNote(t('wizards.movie.plan.applied')); };
-  const startGuide = (goal: GuideRun['goal']) => { setError(''); setNote(''); setOpened(null); setGuide({ goal, done: {} }); };
+  const startAsked = useRef(false);
+  const toDescribe = (movie.media ?? []).filter(x => x.media !== 'audio' && !x.note?.trim()).length;
+  /** The question about a planner on another machine comes here, once for everything the run sends: later nobody may be watching. */
+  const startGuide = async (goal: GuideRun['goal']) => {
+    const startDraft = draftRef.current;
+    setError(''); setNote(''); setOpened(null); granted.current = '';
+    if (llmModel && llmModel.provider !== 'local' && root && !planReady(movie)) {
+     if (startAsked.current) return;
+     startAsked.current = true;
+     try {
+      const where = await plannerDestination(root, llmModel);
+      if (draftRef.current !== startDraft) return;
+      if (mustAsk(where)) { setAskNoMore(false); setAsk({ host: where.host, chars: 0, scenes: 0, mode: 'suggest', goal, pictures: toDescribe }); return; }
+    } catch (e) { if (draftRef.current === startDraft) setError(e instanceof Error ? e.message : String(e)); return; }
+     finally { startAsked.current = false; }
+    }
+    setGuide({ goal, done: {} });
+  };
+  const allowAsked = () => {
+    if (!ask) return;
+    logMovieNotice('plan-remote');
+    if (askNoMore) writePref(TRUSTED_KEY, [...new Set([...readPref(TRUSTED_KEY, [], isHosts), ask.host])].slice(-50));
+    if (ask.goal) { granted.current = ask.host; setAsk(null); setGuide({ goal: ask.goal, done: {} }); } else void run(ask.mode);
+  };
   const guidePending = useRef(false);
   const [guideTick, setGuideTick] = useState(0);
   useEffect(() => {
     if (!guide || guidePending.current || guideBusy) return;
-    const a = nextGuideAction(movie, guide, { kind, plan, step, describe: native && !!root && !!llmModel && (movie.media ?? []).some(x => x.media !== 'audio' && !x.note?.trim()) });
+    const a = nextGuideAction(movie, guide, { kind, plan, step, describe: native && !!root && !!llmModel && !!toDescribe });
     if (a === 'ready' || a === 'ask' || a === 'stuck') {
       setGuide(null);
       if (a === 'ready') setNote(t('wizards.movie.guide.planReady'));
@@ -1155,8 +1228,8 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     setGuide({ ...guide, done: { ...guide.done, [a]: (guide.done[a] ?? 0) + 1 } });
     const act = async () => {
       if (a === 'describe') await describeAll(undefined, true);
-      else if (a === 'song') await new Promise<void>(done => { songDone.current = done; setSongRun(n => n + 1); });
-      else if (a === 'plan') { if (planBlocked) setError(planBlocked); else await begin(songMode(movie) || segments.length ? 'write' : 'suggest'); }
+      else if (a === 'song') { setListening(true); await new Promise<void>(done => { songDone.current = done; setSongRun(n => n + 1); }); setListening(false); }
+      else if (a === 'plan') { if (planBlocked) setError(planBlocked); else await begin(songMode(movie) || segments.length ? 'write' : 'suggest', true); }
       else if (a === 'write') await writeScenes();
       else if (a === 'apply') applyCheck();
       else if (a === 'retry') { if (step.kind === 'blocked' && step.id) { if (segments.some(g => g.id === step.id)) await makeNow(step.id, true); else makeMusic(true); } }
@@ -1182,6 +1255,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     : t('wizards.movie.plan.writingScene', { n: String(writing.n), total: String(writing.total), title: writing.title }));
   const missing = needs.find(x => x.state === 'need') ?? needs.find(x => x.state === 'wait');
   const needText = (key: NeedKey, state: GuideNeed['state']) => {
+    if (key === 'ffmpeg') return `${t('wizards.movie.guide.need.ffmpeg.need')}${ffmpeg?.hint ? ` ${ffmpeg.hint}` : ''}`;
     const file = music?.file && fileName(music.file);
     if (state === 'ok') switch (key) {
       case 'song': return file ?? '';
@@ -1201,6 +1275,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       case 'singer': case 'media': return { label: state === 'ok' ? change : add, run: () => goTo('[data-movie-media-add]', true) };
       case 'video': return state === 'need' ? { label: t('wizards.movie.guide.find'), run: () => findInLibrary('MiniMax H3') } : state === 'ok' && h3Models.length + ltxModels.length > 1 ? { label: change, run: () => goTo('[data-movie-shot-model]') } : undefined;
       case 'planner': return state === 'wait' ? undefined : state === 'ok' ? { label: change, run: () => goTo('[data-movie-llm]') } : { label: t('wizards.movie.guide.setUp'), run: () => window.dispatchEvent(new Event(llmSetupEvent)) };
+      case 'ffmpeg': return { label: t('wizards.movie.guide.setUp'), run: () => window.dispatchEvent(new CustomEvent(showPartsEvent, { detail: 'ffmpeg' })) };
       case 'forge': return undefined;
     }
   };
@@ -1209,7 +1284,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const progress = busy || autoRun ? count ? { done: madeCount, total: count } : undefined : writing ? { done: writing.n - 1, total: writing.total } : undefined;
     if (ask) return { id: 'wait', label: t('wizards.movie.guide.continue'), disabled: true, head: t('wizards.movie.plan.remoteTitle'), warn: true };
     if (guide || autoRun || thinking || busy) {
-      const head = writingText || working || t('wizards.movie.guide.working');
+      const head = writingText || working || (listening && t('wizards.movie.song.reading')) || t('wizards.movie.guide.working');
       // One scene made on its own, a mix or a description has no stop of its own here (Generate and Monitoring do).
       return guide || autoRun || planning || revising || writing || writingMusic || joining || forging ? { ...stop, head, progress, ...(autoRun ? { note: t('wizards.movie.guide.made', { done: String(madeCount), count: String(count) }) } : {}) }
         : { id: 'wait', label: t('wizards.movie.guide.wait'), disabled: true, head, progress };
@@ -1217,17 +1292,17 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     if (check?.plan) { const held = !!checkOpts.order && (busy || autoRun); return { id: 'apply', label: t('wizards.movie.guide.use'), run: applyCheck, disabled: held, head: t('wizards.movie.guide.checkHead'), note: t('wizards.movie.guide.checkNote') }; }
     if (job?.revision) return { id: 'wait', label: t('wizards.movie.guide.continue'), disabled: true, head: t('wizards.movie.guide.revisionHead'), warn: true };
     if (job) { const gaps = outlineGaps(job.outline); return gaps.length ? { id: 'wait', label: t('wizards.movie.guide.continue'), disabled: true, head: t('wizards.movie.plan.outlineGaps', { scenes: gaps.join(', ') }), warn: true }
-      : { id: 'continue', label: t('wizards.movie.guide.continue'), run: () => startGuide('plan'), disabled: !llmModel, head: t('wizards.movie.guide.outlineHead'), note: t('wizards.movie.plan.outlineProgress', { done: String(job.written.filter(Boolean).length), total: String(job.written.length) }) }; }
+      : { id: 'continue', label: t('wizards.movie.guide.continue'), run: () => void startGuide('plan'), disabled: !llmModel, head: t('wizards.movie.guide.outlineHead'), note: t('wizards.movie.plan.outlineProgress', { done: String(job.written.filter(Boolean).length), total: String(job.written.length) }) }; }
     if (filmReady && !toMake) return { id: 'reveal', label: t('wizards.movie.result.reveal'), title: t('wizards.movie.result.revealHint'), disabled: !native, head: t('wizards.movie.guide.filmHead'), note: t('wizards.movie.guide.filmNote'), run: () => { void invoke('native_media_reveal', { path: finalClip }).catch(e => setError(String(e))); } };
     if (planReady(movie)) {
-      const off = !native || !onPrepare ? t('wizards.movie.plan.native') : busyReason || (!videoModel ? needText('video', models ? 'need' : 'wait') : ''), failed = step.kind === 'blocked' && step.why === 'failed' && !!step.id;
-      return { id: 'run', label: failed ? t('wizards.movie.guide.again') : toMake && toMake < count ? t('wizards.movie.run.startCount', { count: String(toMake) }) : t('wizards.movie.run.start'), run: failed ? () => startGuide('film') : startRun, disabled: !!off, title: off || undefined, warn: !!off || failed,
+      const off = ffmpeg?.ok === false ? needText('ffmpeg', 'need') : !native || !onPrepare ? t('wizards.movie.plan.native') : busyReason || (!videoModel ? needText('video', models ? 'need' : 'wait') : ''), failed = step.kind === 'blocked' && step.why === 'failed' && !!step.id;
+      return { id: 'run', label: failed ? t('wizards.movie.guide.again') : toMake && toMake < count ? t('wizards.movie.run.startCount', { count: String(toMake) }) : t('wizards.movie.run.start'), run: failed ? () => void startGuide('film') : startRun, disabled: !!off, title: off || undefined, warn: !!off || failed,
         head: off || t(failed ? 'wizards.movie.guide.failedHead' : madeCount ? 'wizards.movie.guide.goOnHead' : 'wizards.movie.guide.readyHead'), note: t(madeCount ? 'wizards.movie.guide.made' : 'wizards.movie.guide.size', { done: String(madeCount), count: String(count), seconds: String(scenesSeconds(movie)) }) };
     }
     // The words of a song that is still to be read are no reason to stop here.
     const unread = kind === 'song' && !songMode(movie) && !brief.text.trim() && !!reader;
     const why = missing ? needText(missing.key, missing.state) : unread ? '' : planBlocked || (!planFirst && busyReason) || '';
-    return { id: 'plan', label: t(planFirst ? 'wizards.movie.guide.make.plan' : 'wizards.movie.guide.make.film'), run: () => startGuide(planFirst ? 'plan' : 'film'), disabled: !!why, title: why || undefined, warn: !!why, head: why || t('wizards.movie.guide.allThere'), note: t(planFirst ? 'wizards.movie.guide.planNote' : 'wizards.movie.guide.straightNote') };
+    return { id: 'plan', label: t(planFirst ? 'wizards.movie.guide.make.plan' : 'wizards.movie.guide.make.film'), run: () => void startGuide(planFirst ? 'plan' : 'film'), disabled: !!why, title: why || undefined, warn: !!why, head: why || t('wizards.movie.guide.allThere'), note: t(planFirst ? 'wizards.movie.guide.planNote' : 'wizards.movie.guide.straightNote') };
   })();
   const media = movie.media?.length ?? 0;
   const summary: Record<GuideStep, string> = {
@@ -1357,11 +1432,11 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     <div className="forge-card-head movie-head">
       <h3 className="forge-card-title">{t(asked ? 'wizards.movie.name' : `wizards.movie.guide.kind.${kind}`)}</h3>
       <input hidden={asked} type="text" className="movie-title" data-movie-title aria-label={t('wizards.movie.movieTitle')} placeholder={t('wizards.movie.movieTitle')} value={movie.title} maxLength={120} onChange={e => change(m => setBrief(m, { title: e.target.value }))}/>
-      {!asked && dirty && <span className="forge-note" data-movie-dirty>{t('wizards.movie.unsaved')}</span>}
+      {!asked && movieHasContent(movie) && <span className="forge-note" {...(dirty ? { 'data-movie-dirty': true } : { 'data-movie-kept': true })}>{t(!dirty ? 'wizards.movie.savedAuto' : saveFailed || !native ? 'wizards.movie.unsaved' : 'wizards.movie.saving')}</span>}
       <div className="movie-button-group" role="group" aria-label={t('wizards.movie.file')}>
         {!asked && !count && !guideBusy && !guide && <button type="button" className="movie-link" data-movie-kind-change onClick={() => setChoosing(true)}>{t('wizards.movie.guide.other')}</button>}
-        <button type="button" className="forge-ghost" data-movie-new hidden={asked && !dirty} disabled={busy} onClick={fresh}>{t('wizards.movie.new')}</button>
-        <button type="button" className="forge-ghost" data-movie-save hidden={asked && !dirty} disabled={!native || !dirty} onClick={() => void save()}>{t('wizards.movie.save')}</button>
+        <button type="button" className="forge-ghost" data-movie-new hidden={asked && !dirty} disabled={busy} onClick={() => void fresh()}>{t('wizards.movie.new')}</button>
+        <button type="button" className="forge-ghost" data-movie-save hidden={!saveFailed || !dirty} disabled={!native || !dirty} onClick={() => void save()}>{t('wizards.movie.save')}</button>
       </div>
     </div>
     <MovieKinds hidden={!asked} onPick={pickKind}/>
@@ -1417,7 +1492,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           model: videoModel?.name ?? t('wizards.movie.render.noModel'),
         }) + (render.steps === undefined && render.cfg === undefined ? ` ${t(variant ? 'wizards.movie.render.variantStart' : 'wizards.movie.render.familyStart', { variant: variant?.id ?? '' })}` : '')}</p>
       {movie.aspect === 'auto' && <p className="forge-note" data-movie-aspect-auto>{t('wizards.movie.aspectAuto')}</p>}
-      {(h3Models.length + ltxModels.length > 1 || (!videoModel && h3Models.length + ltxModels.length > 0)) && !!segments.length && <label className="forge-field"><span>{t('wizards.movie.shot.model')}</span>
+      {(h3Models.length + ltxModels.length > 1 || (!videoModel && h3Models.length + ltxModels.length > 0)) && <label className="forge-field"><span>{t('wizards.movie.shot.model')}</span>
         <select data-movie-shot-model value={videoModel?.name ?? ''} disabled={busy || autoRun} onChange={e => pickMovieModel(e.target.value)}>
           {!videoModel && <option value="">—</option>}
           {[PLAN_FAMILY, ...SCENE_FAMILIES].map(f => { const list = [...h3Models, ...ltxModels].filter(x => x.family === f); return !!list.length && <optgroup key={f} label={familyData(f)?.name ?? f}>{list.map(x => <option key={x.path} value={x.name}>{x.name}</option>)}</optgroup>; })}
@@ -1433,7 +1508,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           <div className="movie-planner">
       {llm && !llm.length && <p className="forge-note" data-movie-no-model>{t('wizards.movie.plan.noModel')}</p>}
       {!!llm?.length && <label className="forge-field"><span>{t('wizards.movie.plan.model')}</span>
-        <select data-movie-llm value={llmKey} onChange={e => { setLlmKey(e.target.value); setAsk(null); }}>
+        <select data-movie-llm value={llmKey} onChange={e => { setLlmKey(e.target.value); writePref(LAST_LLM_KEY, e.target.value); setAsk(null); }}>
           {llm.map(m => <option key={`${m.provider}:${m.id}`} value={`${m.provider}:${m.id}`}>{m.provider === 'local' ? m.name : `${m.name} (${m.provider})`}</option>)}
         </select></label>}
       {!!llm?.length && <label className="forge-field"><span>{t('wizards.movie.plan.context')}</span>
@@ -1463,9 +1538,10 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         {!count && !job && !check && !guide && !thinking && <p className="forge-note" data-movie-plan-empty>{t('wizards.movie.guide.planEmpty')}</p>}
       {ask && <div className="wizards-step" role="alertdialog" aria-label={t('wizards.movie.plan.remoteTitle')} data-movie-remote>
         <strong>{t('wizards.movie.plan.remoteTitle')}</strong>
-        <p className="forge-note">{t('wizards.movie.plan.remoteBody', { chars: String(ask.chars), scenes: String(ask.scenes), host: ask.host })}</p>
+        <p className="forge-note">{ask.goal ? t(ask.pictures ? 'wizards.movie.guide.sendPictures' : 'wizards.movie.guide.send', { host: ask.host, count: String(ask.pictures) }) : t('wizards.movie.plan.remoteBody', { chars: String(ask.chars), scenes: String(ask.scenes), host: ask.host })}</p>
+        <label className="forge-note movie-check"><input type="checkbox" data-movie-remote-trust checked={askNoMore} onChange={e => setAskNoMore(e.target.checked)}/> {t('wizards.movie.guide.askNoMore', { host: ask.host })}</label>
         <div className="wizards-row movie-button-group">
-          <button type="button" className="action-button" data-movie-remote-send onClick={() => { logMovieNotice('plan-remote'); void run(ask.mode); }}>{t('wizards.movie.plan.remoteSend')}</button>
+          <button type="button" className="action-button" data-movie-remote-send onClick={allowAsked}>{t('wizards.movie.plan.remoteSend')}</button>
           <button type="button" className="forge-ghost" data-movie-remote-cancel onClick={() => { setAsk(null); setGuide(null); }}>{t('wizards.movie.plan.cancel')}</button>
         </div>
       </div>}
@@ -1782,6 +1858,8 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       {saved && !saved.movies.length && <p className="forge-note" data-movie-none>{t('wizards.movie.none')}</p>}
       {saved?.movies.map(s => <div className="wizards-row" key={s.id} data-movie-saved-item={s.id}>
         <button type="button" className="forge-ghost" data-movie-open={s.id} disabled={busy} onClick={() => void open(s.id)}>{s.title || s.id}</button>
+        {s.id !== movie.id && <button type="button" className="movie-x" data-movie-remove={s.id} aria-label={t('wizards.movie.removeNamed', { name: s.title || s.id })} title={t('wizards.movie.removeNamed', { name: s.title || s.id })}
+          onClick={() => { if (window.confirm(t('wizards.movie.removeConfirm', { name: s.title || s.id }))) void removeMovie(s.id).then(refresh, e => setError(e instanceof Error ? e.message : String(e))); }}>✕</button>}
         <span className="forge-note">{t('wizards.movie.savedInfo', { items: String(s.items), seconds: String(s.targetSeconds) })}</span>
       </div>)}
       {!!saved?.damaged && <p className="forge-note" data-movie-damaged>{t('wizards.movie.damaged', { count: String(saved.damaged) })}</p>}

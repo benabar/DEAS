@@ -6,7 +6,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { comfyDropPoint, readComfyDropFiles, sendComfyDrop } from '../../lib/comfyDrop';
 import { useI18n } from '../../i18n/I18nProvider';
-import { initialSetupState, storageTarget, setupPlan, transitionSetup, validateBackend, validNodepackRef, defaultNodepackRef, type NativeEnvironmentInfo, type NativeSpace, type NativeUnfinishedInstall, type FeatureId, type InstallOptions, type NativeAppVersion, type NativeDocsUpdate, type NativeInstallPlan, type NativeInstallStatus, type NativeInstallDefaults, type NativeBackendStatus } from '../../lib/setup';
+import { showPartsEvent, initialSetupState, storageTarget, setupPlan, transitionSetup, validateBackend, validNodepackRef, defaultNodepackRef, type NativeEnvironmentInfo, type NativeSpace, type NativeUnfinishedInstall, type FeatureId, type InstallOptions, type NativeAppVersion, type NativeDocsUpdate, type NativeInstallPlan, type NativeInstallStatus, type NativeInstallDefaults, type NativeBackendStatus } from '../../lib/setup';
 import './setup.css';
 import { OpenComfyWorkflow, sendComfyWorkflow, type ComfyWorkflow } from '../../lib/comfyWorkflow';
 import { OwnedBackendPanel } from './OwnedBackendPanel';
@@ -105,6 +105,8 @@ export function AiOSetup({ experience='advanced',onExperience,experienceLocked,b
  useLayoutEffect(()=>{onStudioActiveChange?.(view==='studio');},[view,onStudioActiveChange]);
  const [llmSetupRequest,setLlmSetupRequest]=useState(0);
  useEffect(()=>{const open=()=>{setLlmSetupRequest(n=>n+1);setView('backend');};window.addEventListener(llmSetupEvent,open);return()=>window.removeEventListener(llmSetupEvent,open);},[]);
+ // The parts list appears once the tab has read the environment.
+ useEffect(()=>{const open=(e:Event)=>{setView('backend');const id=(e as CustomEvent<string>).detail;let tries=0;const show=()=>{const part=document.querySelector(`[data-part="${CSS.escape(id)}"]`);if(part)part.scrollIntoView({block:'center'});else if(++tries<50)setTimeout(show,100);};show();};window.addEventListener(showPartsEvent,open);return()=>window.removeEventListener(showPartsEvent,open);},[]);
  const [librarySearch,setLibrarySearch]=useState<{query:string;n:number}>();
  useEffect(()=>{const open=()=>{setView('downloads');window.setTimeout(()=>window.dispatchEvent(new CustomEvent('deas:library-view',{detail:'media'})),50);};window.addEventListener(OPEN_RELEASE,open);return()=>window.removeEventListener(OPEN_RELEASE,open);},[]);
  useEffect(()=>{const open=(e:Event)=>{const query=(e as CustomEvent).detail;if(typeof query!=='string'||!query.trim())return;setLibrarySearch(s=>({query:query.trim().slice(0,200),n:(s?.n??0)+1}));setView('downloads');};window.addEventListener(librarySearchEvent,open);return()=>window.removeEventListener(librarySearchEvent,open);},[]);

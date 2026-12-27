@@ -570,3 +570,20 @@ fn an_unreadable_draft_is_kept_beside_the_movies_and_never_listed() {
         Err("MOVIE_TOO_LARGE".into())
     );
 }
+
+#[test]
+fn a_removed_movie_leaves_the_list_but_not_the_disk() {
+    let d = private();
+    let text = movie("film1").to_string();
+    for _ in 0..2 {
+        save(d.path(), &text).unwrap();
+        remove(d.path(), "film1").unwrap();
+        assert_eq!(list(d.path()), json!({ "movies": [], "damaged": 0 }));
+    }
+    for name in ["film1.movie.json", "film1-1.movie.json"] {
+        let kept = std::fs::read_to_string(d.path().join("removed").join(name)).unwrap();
+        assert_eq!(kept, text);
+    }
+    assert_eq!(remove(d.path(), "film1"), Err("MOVIE_NOT_FOUND".into()));
+    assert_eq!(remove(d.path(), "../film1"), Err("MOVIE_ID".into()));
+}

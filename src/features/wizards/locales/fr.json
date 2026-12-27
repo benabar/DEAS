@@ -110,7 +110,7 @@
   "wizards.movie.opened": "Ouvert. Rien n'a été lancé.",
   "wizards.movie.new": "Nouveau film",
   "wizards.movie.unsaved": "Modifications non enregistrées",
-  "wizards.movie.discard": "Abandonner les modifications non enregistrées de ce film ?",
+  "wizards.movie.discard": "Une modification non enregistrée ou un plan pas encore utilisé sera perdu. Continuer ?",
   "wizards.movie.open": "Films enregistrés",
   "wizards.movie.none": "Aucun film enregistré.",
   "wizards.movie.savedInfo": "{items} éléments · {seconds} s",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "Ton film est prêt.",
   "wizards.movie.guide.filmNote": "Une scène ne te plaît pas ? Clique dessus et refais seulement celle-là.",
   "wizards.movie.guide.planReady": "Le plan est prêt. Regarde les scènes, puis fais le film.",
-  "wizards.movie.guide.stuck": "DEAS n’a pas pu continuer seul. Vérifie ce qui est signalé plus haut et appuie de nouveau sur le bouton."
+  "wizards.movie.guide.stuck": "DEAS n’a pas pu continuer seul. Vérifie ce qui est signalé plus haut et appuie de nouveau sur le bouton.",
+  "wizards.movie.savedAuto": "Enregistré automatiquement",
+  "wizards.movie.saving": "Enregistrement …",
+  "wizards.movie.saveFailed": "Le film n’a pas pu être enregistré.",
+  "wizards.movie.removeNamed": "Retirer {name} de la liste",
+  "wizards.movie.removeConfirm": "Retirer « {name} » de la liste ? Les clips et le film restent sur le disque ; le fichier du projet va dans le dossier « removed » à côté des films enregistrés.",
+  "wizards.movie.guide.send": "Ton idée ou les paroles et le plan vont à {host}, où le modèle de langage écrit le film. Tes fichiers ne sont pas envoyés.",
+  "wizards.movie.guide.sendPictures": "Ton idée ou les paroles, le plan et {count} image(s) ou image(s) de clip vont à {host}, où le modèle de langage les décrit et écrit le film. La chanson et les autres fichiers ne sont pas envoyés.",
+  "wizards.movie.guide.askNoMore": "Ne plus demander pour {host}",
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg manque ; il coupe la chanson et assemble le film."
 }

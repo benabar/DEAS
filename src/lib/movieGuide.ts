@@ -28,10 +28,12 @@ export interface GuideEnv {
   planner?: boolean;
   /** Why Prompt Forge cannot write the prompts now ('' = it can). DEAS's own layout is used then. */
   forge: string;
+  /** FFmpeg is on this PC (undefined = not known yet, nothing is said then). It times and cuts a song and joins the film. */
+  ffmpeg?: boolean;
   /** The models that read lyrics from a song are installed (undefined = not known yet). */
   reader?: boolean;
 }
-export type NeedKey = 'story' | 'song' | 'lyrics' | 'singer' | 'media' | 'video' | 'planner' | 'forge';
+export type NeedKey = 'story' | 'song' | 'lyrics' | 'singer' | 'media' | 'video' | 'planner' | 'forge' | 'ffmpeg';
 /** `need`: missing and required; `hint`: missing, but the film can be made without it. */
 export interface GuideNeed { key: NeedKey; state: 'ok' | 'need' | 'hint' | 'wait' }
 
@@ -52,6 +54,7 @@ export function guideNeeds(m: MovieManifest, kind: MovieKind, env: GuideEnv): Gu
   } else if (kind === 'media') list.push({ key: 'media', state: is(!!m.media?.length || scenesOf(m).some(g => g.inputs)) }, { key: 'story', state: is(story || written) });
   else list.push({ key: 'story', state: is(story || written) }, { key: 'media', state: is(!!m.media?.length, 'hint') });
   list.push({ key: 'video', state: known(env.videoModel) }, { key: 'planner', state: known(env.planner, written ? 'hint' : 'need') });
+  if (env.ffmpeg === false) list.push({ key: 'ffmpeg', state: 'need' });
   if (env.planner && env.forge) list.push({ key: 'forge', state: 'hint' });
   return list;
 }

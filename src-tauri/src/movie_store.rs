@@ -669,6 +669,26 @@ pub fn open(dir: &Path, id: &str) -> Result<String, String> {
     parse(&text)?;
     Ok(text)
 }
+/// Takes a movie off the list: its file moves to `removed/` beside the others and can be put back by hand. Clips and music stay
+/// where they are.
+pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
+    let target = path(dir, id)?;
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    if !std::fs::symlink_metadata(&target).is_ok_and(|m| m.is_file()) {
+        return Err("MOVIE_NOT_FOUND".into());
+    }
+    let away = dir.join("removed");
+    std::fs::create_dir_all(&away).map_err(|_| "MOVIE_WRITE".to_owned())?;
+    // The same movie may have been removed before.
+    let free = (0..10_000)
+        .map(|n| match n {
+            0 => away.join(format!("{id}{SUFFIX}")),
+            n => away.join(format!("{id}-{n}{SUFFIX}")),
+        })
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .ok_or("MOVIE_WRITE")?;
+    std::fs::rename(&target, free).map_err(|_| "MOVIE_WRITE".to_owned())
+}
 fn names(dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -814,6 +834,10 @@ pub fn native_movie_check(app: tauri::AppHandle, id: String) -> Result<Value, St
 #[tauri::command]
 pub fn native_movie_save(app: tauri::AppHandle, manifest: String) -> Result<String, String> {
     logged("save", dir(&app).and_then(|d| save(&d, &manifest)))
+}
+#[tauri::command]
+pub fn native_movie_remove(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    logged("remove", dir(&app).and_then(|d| remove(&d, &id)))
 }
 
 /// Keeps a working draft this version cannot read, as it is, beside the saved movies (never listed as one). Returns where.

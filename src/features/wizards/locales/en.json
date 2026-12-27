@@ -110,7 +110,7 @@
   "wizards.movie.opened": "Opened. Nothing was started.",
   "wizards.movie.new": "New movie",
   "wizards.movie.unsaved": "Unsaved changes",
-  "wizards.movie.discard": "Discard the unsaved changes of this movie?",
+  "wizards.movie.discard": "A change that could not be saved, or a plan you have not used yet, will be lost. Continue?",
   "wizards.movie.open": "Saved movies",
   "wizards.movie.none": "No saved movies yet.",
   "wizards.movie.savedInfo": "{items} items · {seconds} s",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "Your film is ready.",
   "wizards.movie.guide.filmNote": "Not happy with a scene? Click it and make only that one again.",
   "wizards.movie.guide.planReady": "The plan is ready. Look at the scenes, then make the film.",
-  "wizards.movie.guide.stuck": "DEAS could not go on by itself. Check what is marked above and press the button again."
+  "wizards.movie.guide.stuck": "DEAS could not go on by itself. Check what is marked above and press the button again.",
+  "wizards.movie.savedAuto": "Saved automatically",
+  "wizards.movie.saving": "Saving …",
+  "wizards.movie.saveFailed": "The movie could not be saved.",
+  "wizards.movie.removeNamed": "Remove {name} from the list",
+  "wizards.movie.removeConfirm": "Remove “{name}” from the list? The clips and the film stay on disk; the project file moves to the folder “removed” beside the saved movies.",
+  "wizards.movie.guide.send": "Your idea or the lyrics and the plan go to {host}, where the language model writes the film. Your files are not sent.",
+  "wizards.movie.guide.sendPictures": "Your idea or the lyrics, the plan and {count} picture(s) or clip frame(s) go to {host}, where the language model describes them and writes the film. The song and other files are not sent.",
+  "wizards.movie.guide.askNoMore": "Don’t ask again for {host}",
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg is missing; it cuts the song and joins the film."
 }

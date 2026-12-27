@@ -110,7 +110,7 @@
   "wizards.movie.opened": "Açıldı. Hiçbir şey başlatılmadı.",
   "wizards.movie.new": "Yeni film",
   "wizards.movie.unsaved": "Kaydedilmemiş değişiklikler",
-  "wizards.movie.discard": "Bu filmin kaydedilmemiş değişiklikleri silinsin mi?",
+  "wizards.movie.discard": "Kaydedilemeyen bir değişiklik veya henüz kullanılmayan bir plan kaybolacak. Devam edilsin mi?",
   "wizards.movie.open": "Kayıtlı filmler",
   "wizards.movie.none": "Henüz kayıtlı film yok.",
   "wizards.movie.savedInfo": "{items} öğe · {seconds} sn",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "Filmin hazır.",
   "wizards.movie.guide.filmNote": "Bir sahneyi beğenmedin mi? Ona tıkla ve yalnızca onu yeniden yap.",
   "wizards.movie.guide.planReady": "Plan hazır. Sahnelere bak, sonra filmi yap.",
-  "wizards.movie.guide.stuck": "DEAS kendi başına devam edemedi. Yukarıda işaretlenene bak ve düğmeye yeniden bas."
+  "wizards.movie.guide.stuck": "DEAS kendi başına devam edemedi. Yukarıda işaretlenene bak ve düğmeye yeniden bas.",
+  "wizards.movie.savedAuto": "Otomatik kaydedildi",
+  "wizards.movie.saving": "Kaydediliyor …",
+  "wizards.movie.saveFailed": "Film kaydedilemedi.",
+  "wizards.movie.removeNamed": "{name} listeden kaldır",
+  "wizards.movie.removeConfirm": "“{name}” listeden kaldırılsın mı? Klipler ve film diskte kalır; proje dosyası kayıtlı filmlerin yanındaki “removed” klasörüne taşınır.",
+  "wizards.movie.guide.send": "Fikrin ya da şarkı sözleri ve plan {host} adresine gider; dil modeli filmi orada yazar. Dosyaların gönderilmez.",
+  "wizards.movie.guide.sendPictures": "Fikrin ya da şarkı sözleri, plan ve {count} resim veya klip karesi {host} adresine gider; dil modeli onları orada tanımlar ve filmi yazar. Şarkı ve diğer dosyalar gönderilmez.",
+  "wizards.movie.guide.askNoMore": "{host} için bir daha sorma",
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg eksik; şarkıyı keser ve filmi birleştirir."
 }

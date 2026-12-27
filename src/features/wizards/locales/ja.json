@@ -110,7 +110,7 @@
   "wizards.movie.opened": "開きました。何も開始していません。",
   "wizards.movie.new": "新しい映画",
   "wizards.movie.unsaved": "未保存の変更",
-  "wizards.movie.discard": "この映画の未保存の変更を破棄しますか？",
+  "wizards.movie.discard": "保存できなかった変更、またはまだ使っていないプランが失われます。続けますか？",
   "wizards.movie.open": "保存した映画",
   "wizards.movie.none": "保存した映画はまだありません。",
   "wizards.movie.savedInfo": "{items} 項目 · {seconds} 秒",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "映画が完成しました。",
   "wizards.movie.guide.filmNote": "気に入らないシーンは、クリックしてそれだけ作り直せます。",
   "wizards.movie.guide.planReady": "プランができました。シーンを確認してから映画を作ってください。",
-  "wizards.movie.guide.stuck": "DEASだけでは先に進めませんでした。上の印を確認して、もう一度ボタンを押してください。"
+  "wizards.movie.guide.stuck": "DEASだけでは先に進めませんでした。上の印を確認して、もう一度ボタンを押してください。",
+  "wizards.movie.savedAuto": "自動保存済み",
+  "wizards.movie.saving": "保存中 …",
+  "wizards.movie.saveFailed": "映画を保存できませんでした。",
+  "wizards.movie.removeNamed": "{name} をリストから外す",
+  "wizards.movie.removeConfirm": "「{name}」をリストから外しますか？クリップと映画はディスクに残り、プロジェクトファイルは保存済み映画の隣の「removed」フォルダーに移ります。",
+  "wizards.movie.guide.send": "アイデアまたは歌詞とプランを {host} に送り、そこの言語モデルが映画を書きます。ファイルは送信されません。",
+  "wizards.movie.guide.sendPictures": "アイデアまたは歌詞、プラン、画像またはクリップのフレーム {count} 枚を {host} に送り、そこの言語モデルが説明を付けて映画を書きます。曲やその他のファイルは送信されません。",
+  "wizards.movie.guide.askNoMore": "{host} については今後確認しない",
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpegがありません。曲のカットと映画の結合に必要です。"
 }

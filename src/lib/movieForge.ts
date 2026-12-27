@@ -71,6 +71,7 @@ function songBrief(m: MovieManifest, scene: MovieItem): string {
     `This is a scene of a music video. ${tag} is the song itself: exactly the ${length} s that play in this clip, from its first frame to its last. It is reused, not imitated: the summary's task type includes \`audio reuse\`, and its line in retention_analysis is \`${tag}: fully_copy\`, the whole track is the clip's whole final soundtrack, at the same times.`,
     `${tag} is also the voice of the singer (S1), who sings it on camera, the face towards the camera and the mouth clearly visible in every shot. The lips form every word at the moment it is heard in ${tag}, and rest where nobody sings.`,
     ...(lines.length ? [`What is sung when, in seconds of this clip; the words go inside <d></d>, unchanged and in this order, with these times: ${lines.map(l => `${l.from.toFixed(1)}-${l.to.toFixed(1)} "${l.text.replace(/["“”„]/g, '')}"`).join('; ')}. What is seen fits these words.`] : []),
+    ...(scene.inputs?.refs?.some(r => r.media !== 'audio') ? ['The singer is the person in the reference picture, with exactly that face, hair and clothing in every shot; a look the lyrics or the text above mention belongs to somebody else and never to the singer.'] : []),
     `Movements and cuts follow the beat of ${tag}. Nothing else is heard: overall_soundscape says that ${tag} is the only sound of the clip, without ambience, steps or effects, and non_diegetic_music is N/A.`,
   ].join(' ');
 }

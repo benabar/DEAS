@@ -110,7 +110,7 @@
   "wizards.movie.opened": "Geöffnet. Es wurde nichts gestartet.",
   "wizards.movie.new": "Neuer Film",
   "wizards.movie.unsaved": "Ungespeicherte Änderungen",
-  "wizards.movie.discard": "Die ungespeicherten Änderungen dieses Films verwerfen?",
+  "wizards.movie.discard": "Eine nicht gespeicherte Änderung oder ein noch nicht übernommener Plan geht verloren. Fortfahren?",
   "wizards.movie.open": "Gespeicherte Filme",
   "wizards.movie.none": "Noch keine gespeicherten Filme.",
   "wizards.movie.savedInfo": "{items} Einträge · {seconds} s",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "Dein Film ist fertig.",
   "wizards.movie.guide.filmNote": "Eine Szene gefällt dir nicht? Klick sie an und mach nur diese neu.",
   "wizards.movie.guide.planReady": "Der Plan ist fertig. Sieh dir die Szenen an und mach dann den Film.",
-  "wizards.movie.guide.stuck": "DEAS kam allein nicht weiter. Prüfe, was oben markiert ist, und drück den Knopf noch einmal."
+  "wizards.movie.guide.stuck": "DEAS kam allein nicht weiter. Prüfe, was oben markiert ist, und drück den Knopf noch einmal.",
+  "wizards.movie.savedAuto": "Automatisch gespeichert",
+  "wizards.movie.saving": "Wird gespeichert …",
+  "wizards.movie.saveFailed": "Der Film konnte nicht gespeichert werden.",
+  "wizards.movie.removeNamed": "{name} aus der Liste entfernen",
+  "wizards.movie.removeConfirm": "„{name}“ aus der Liste entfernen? Die Clips und der Film bleiben auf der Festplatte; die Projektdatei kommt in den Ordner „removed“ neben den gespeicherten Filmen.",
+  "wizards.movie.guide.send": "Deine Idee oder der Liedtext und der Plan gehen an {host}; dort schreibt das Sprachmodell den Film. Deine Dateien werden nicht gesendet.",
+  "wizards.movie.guide.sendPictures": "Deine Idee oder der Liedtext, der Plan und {count} Bild(er) oder Clip-Bild(er) gehen an {host}; dort beschreibt das Sprachmodell sie und schreibt den Film. Der Song und andere Dateien werden nicht gesendet.",
+  "wizards.movie.guide.askNoMore": "Bei {host} nicht mehr fragen",
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg fehlt; es schneidet den Song und fügt den Film zusammen."
 }

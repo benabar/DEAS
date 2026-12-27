@@ -1406,9 +1406,9 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 
 **Type:** ACCEPT · **Needs:** GPU, NATIVE, WIN · Owner request 2026-12-26 ("select what is wanted and it just works, still everything editable"), mockup approved the same day. Landed in 0.4.36 ([evidence](VERIFICATION.md#movie-maker-the-guided-way-ux-35-0436-2026-12-27)); logic in `lib/movieGuide.ts`, layout in `MovieGuide.tsx`.
 
-- [ ] **35a Real run:** a short film from an idea and a music video from a song, each with one press (ask before using the graphics card).
-- [ ] **35b Native clicks** and Windows.
-- [ ] **35c Saving:** the open film is kept by itself, but a file is written only by *Save movie*; decide whether that should happen by itself, too.
+- [x] **35a Real run:** a film from an idea and a music video from a song.
+- [ ] **35b Native clicks**, and one press on Windows including the planner.
+- [x] **35c Saving:** films save themselves; removal from the list keeps the files.
 
 ### 4.7 Library and downloads backlog
 

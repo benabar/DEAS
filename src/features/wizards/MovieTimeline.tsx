@@ -141,7 +141,7 @@ export function MovieTimeline({ scenes, music, film, open, onOpen, onAdd, onRemo
                   </span>
                   <span className="library-card-caption">
                     <strong data-movie-scene-name>{name(g, n)}</strong>
-                    <span className="library-card-bottom"><span>{t('wizards.movie.scene.seconds', { seconds: String(g.seconds ?? 0) })}</span><SceneInputMarks inputs={g.inputs} toSrc={toSrc}/></span>
+                    <span className="library-card-bottom"><span>{t('wizards.movie.scene.seconds', { seconds: String(Math.round((g.seconds ?? 0) * 100) / 100) })}</span><SceneInputMarks inputs={g.inputs} toSrc={toSrc}/></span>
                   </span>
                 </button>
                 <button type="button" className="movie-x movie-card-remove" data-movie-scene-remove={g.id} disabled={!!g.locked || running(g.id) || !!structureBlocked} aria-label={t('wizards.movie.scene.removeNamed', { name: name(g, n) })} title={structureBlocked || t('wizards.movie.scene.remove')} aria-describedby={structureBlocked ? blockedId : undefined} onClick={() => onRemove(g.id)}>✕</button>

@@ -110,7 +110,7 @@
   "wizards.movie.opened": "열렸습니다. 아무것도 시작되지 않았습니다.",
   "wizards.movie.new": "새 영화",
   "wizards.movie.unsaved": "저장되지 않은 변경사항",
-  "wizards.movie.discard": "이 영화의 저장되지 않은 변경사항을 삭제하시겠습니까?",
+  "wizards.movie.discard": "저장하지 못한 변경 사항이나 아직 사용하지 않은 계획이 사라집니다. 계속할까요?",
   "wizards.movie.open": "저장된 영화",
   "wizards.movie.none": "아직 저장된 영화가 없습니다.",
   "wizards.movie.savedInfo": "{items} 항목 · {seconds} s",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "영화가 완성되었습니다.",
   "wizards.movie.guide.filmNote": "마음에 안 드는 장면이 있나요? 클릭해서 그 장면만 다시 만드세요.",
   "wizards.movie.guide.planReady": "계획이 준비되었습니다. 장면을 본 다음 영화를 만드세요.",
-  "wizards.movie.guide.stuck": "DEAS가 스스로 계속할 수 없었습니다. 위에 표시된 것을 확인하고 버튼을 다시 누르세요."
+  "wizards.movie.guide.stuck": "DEAS가 스스로 계속할 수 없었습니다. 위에 표시된 것을 확인하고 버튼을 다시 누르세요.",
+  "wizards.movie.savedAuto": "자동 저장됨",
+  "wizards.movie.saving": "저장 중 …",
+  "wizards.movie.saveFailed": "영화를 저장할 수 없습니다.",
+  "wizards.movie.removeNamed": "목록에서 {name} 제거",
+  "wizards.movie.removeConfirm": "“{name}”을(를) 목록에서 제거할까요? 클립과 영화는 디스크에 남고, 프로젝트 파일은 저장된 영화 옆의 “removed” 폴더로 옮겨집니다.",
+  "wizards.movie.guide.send": "아이디어나 가사와 계획을 {host}(으)로 보내면 그곳의 언어 모델이 영화를 씁니다. 파일은 전송되지 않습니다.",
+  "wizards.movie.guide.sendPictures": "아이디어나 가사, 계획, 사진 또는 클립 프레임 {count}장을 {host}(으)로 보내면 그곳의 언어 모델이 설명을 달고 영화를 씁니다. 노래와 다른 파일은 전송되지 않습니다.",
+  "wizards.movie.guide.askNoMore": "{host}은(는) 다시 묻지 않기",
+  "wizards.movie.guide.need.ffmpeg.need": "FFmpeg가 없습니다. 노래를 자르고 영화를 이어 붙이는 데 필요합니다."
 }

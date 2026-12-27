@@ -110,7 +110,7 @@
   "wizards.movie.opened": "已打开。未启动任何任务。",
   "wizards.movie.new": "新电影",
   "wizards.movie.unsaved": "有未保存的更改",
-  "wizards.movie.discard": "放弃这部电影未保存的更改？",
+  "wizards.movie.discard": "未能保存的更改或尚未使用的计划将会丢失。继续吗？",
   "wizards.movie.open": "已保存的电影",
   "wizards.movie.none": "还没有已保存的电影。",
   "wizards.movie.savedInfo": "{items} 项 · {seconds} 秒",
@@ -796,5 +796,14 @@
   "wizards.movie.guide.filmHead": "你的影片已完成。",
   "wizards.movie.guide.filmNote": "不满意某个场景？点击它，只重做那一个。",
   "wizards.movie.guide.planReady": "计划已就绪。查看场景，然后制作影片。",
-  "wizards.movie.guide.stuck": "DEAS 无法自行继续。请检查上方标出的内容，然后再按一次按钮。"
+  "wizards.movie.guide.stuck": "DEAS 无法自行继续。请检查上方标出的内容，然后再按一次按钮。",
+  "wizards.movie.savedAuto": "已自动保存",
+  "wizards.movie.saving": "正在保存 …",
+  "wizards.movie.saveFailed": "影片无法保存。",
+  "wizards.movie.removeNamed": "从列表中移除 {name}",
+  "wizards.movie.removeConfirm": "从列表中移除“{name}”？片段和影片仍保留在磁盘上；项目文件会移到已保存影片旁的“removed”文件夹。",
+  "wizards.movie.guide.send": "你的想法或歌词以及计划会发送到 {host}，由那里的语言模型编写影片。你的文件不会被发送。",
+  "wizards.movie.guide.sendPictures": "你的想法或歌词、计划以及 {count} 张图片或片段画面会发送到 {host}，由那里的语言模型描述并编写影片。歌曲和其他文件不会被发送。",
+  "wizards.movie.guide.askNoMore": "对 {host} 不再询问",
+  "wizards.movie.guide.need.ffmpeg.need": "缺少 FFmpeg；它用于剪切歌曲并拼接影片。"
 }

@@ -144,6 +144,21 @@ describe('the movie', () => {
     expect(f.request.references[1].duration_seconds).toBe(8);
     expect(f.request.brief).toContain('"We run away tonight"'); expect(f.request.brief).toContain('character 1: a red-haired woman');
   });
+  it('the singer looks like the picture, whatever the lyrics say', () => {
+    const base = movie(), id = scenes(base)[1].id, path = base.media![0].path;
+    const noted: MovieManifest = { ...base, media: base.media!.map(x => ({ ...x, note: 'black hair with red tips, cat ears' })) };
+    const plan = outlineRequest(noted, LIMITS, 'write');
+    // The scenes of a song are fixed, but the planner still has to know whom the picture shows.
+    expect(plan.user).toMatch(/m1\. picture.* — black hair with red tips, cat ears \(in every scene\)/);
+    expect(plan.user).not.toContain(path);
+    expect(plan.system).toContain("The singer is the person in the user's picture"); expect(plan.system).toContain('its "cast" entry repeats that look');
+    expect(sceneRequest(existingSceneContext(noted, id, 'a picture')!, 8192).system).toContain("The singer is the person in the user's picture");
+    const blind: MovieManifest = { ...base, media: base.media!.map(({ note: _n, ...x }) => x) };
+    expect(outlineRequest(blind, LIMITS, 'write').system).not.toContain('The singer is the person');
+    const f = sceneForgeRequest(reviseItem(noted, id, { text: 'She sings.' }), id, { model: 'x', detail: 3, creativity: 'balanced', shots: 1, seePictures: true, canvas: { width: 1024, height: 576 }, toSrc: src });
+    if ('blocked' in f) throw new Error(f.blocked);
+    expect(f.request.brief).toContain('The singer is the person in the reference picture');
+  });
   it('cuts every clip to its place and puts the song itself under the film', async () => {
     let m = movie();
     // H3 clips are never shorter than asked, so there is always enough to cut.

@@ -170,6 +170,7 @@ fn main() {
             deas::movie_store::native_movie_open,
             deas::movie_store::native_movie_check,
             deas::movie_store::native_movie_save,
+            deas::movie_store::native_movie_remove,
             deas::movie_store::native_movie_keep_draft,
             deas::movie_mix::native_movie_mix,
             deas::movie_stitch::native_movie_stitch,
