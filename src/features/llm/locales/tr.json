@@ -31,5 +31,14 @@
   "llm.llmCycleReload": "Her renderdan sonra LLM'i yeniden yükle",
   "llm.llmCycleReloadNote": "Bekleyen çalıştırma kalmayınca boşaltılan modeli geri yükler, böylece sohbet beklemeden yanıt verir. Çalıştırmaları elle art arda başlatıyorsanız kapalı bırakın.",
   "llm.guardError": "Ayar kaydedilemedi",
-  "llm.llmCycleUnloadHelp": "LLM sunucusu (Ollama, llama-swap veya Basalt) bu bilgisayarda çalışıyorsa her görsel, video veya müzik çalıştırmasından önce ekran kartında yer açar. Sonraki sohbet mesajı modeli yeniden yükler."
+  "llm.llmCycleUnloadHelp": "LLM sunucusu (Ollama, llama-swap veya Basalt) bu bilgisayarda çalışıyorsa her görsel, video veya müzik çalıştırmasından önce ekran kartında yer açar. Sonraki sohbet mesajı modeli yeniden yükler.",
+  "llm.folder": "Yerel modeller şuradan okunur:",
+  "llm.skipped": "Bu klasörde olup listede olmayanlar:",
+  "llm.skip.projector": "bu bir görüntü projektörüdür (mmproj). Yalnızca kendi modelinin yanında çalışır.",
+  "llm.skip.notLanguage": "bu bir sohbet modeli değil (GGUF türü: {detail}).",
+  "llm.skip.format": "bu bir GGUF dosyası değil. Metin kodlayıcı text_encoders içine konur.",
+  "llm.skip.unreadable": "bu GGUF okunamıyor. İndirme eksik kalmış olabilir.",
+  "llm.skip.link": "bu bir bağlantı. Dosyanın kendisini buraya koyun.",
+  "llm.skip.folderName": "bu klasörün adı küçük harflerle llm olmalıdır.",
+  "llm.skip.name": "DEAS bu dosya adını kullanamıyor. Dosyayı yeniden adlandırın."
 }

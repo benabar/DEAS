@@ -130,7 +130,35 @@ pub struct Model {
 pub struct ModelList {
     pub models: Vec<Model>,
     pub warnings: Vec<String>,
+    /// Where local models are looked for, so a file in another folder is easy to spot.
+    #[serde(default)]
+    pub folder: String,
+    /// What lies in that folder and is not offered.
+    #[serde(default)]
+    pub skipped: Vec<Skipped>,
 }
+/// Why a file in the llm folder is not listed; the interface words the reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SkipReason {
+    Projector,
+    NotLanguage,
+    Format,
+    Unreadable,
+    Link,
+    FolderName,
+    Name,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skipped {
+    pub file: String,
+    pub reason: SkipReason,
+    /// The GGUF architecture of a model that is no language model.
+    #[serde(default)]
+    pub detail: String,
+}
+/// Names shown at most; a whole model collection in `llm` must not flood the panel or Logs.
+const SKIPPED_SHOWN: usize = 20;
 fn model_id(id: &str, provider: Provider) -> Result<(), String> {
     if id.is_empty() || id.len() > 512 || id.trim() != id || id.chars().any(char::is_control) {
         return Err("Invalid LLM model identifier".into());
@@ -167,6 +195,10 @@ fn llm_root(root: &Path) -> Result<std::path::PathBuf, String> {
 
 // Read bounded metadata, never tensors. Unknown/new architectures need a text-family entry here.
 fn language_gguf(path: &Path) -> bool {
+    gguf_problem(path).is_none()
+}
+/// `None` for a language model, else why it is none.
+fn gguf_problem(path: &Path) -> Option<(SkipReason, String)> {
     use std::io::{BufReader, Read};
     fn number<const N: usize>(r: &mut impl Read) -> std::io::Result<[u8; N]> {
         let mut b = [0; N];
@@ -208,17 +240,18 @@ fn language_gguf(path: &Path) -> bool {
         let mut bytes = [0; 8];
         r.read_exact(&mut bytes[..n])
     }
-    let inspect = || -> std::io::Result<bool> {
+    let inspect = || -> std::io::Result<Option<(String, bool)>> {
         let file = std::fs::File::open(path)?;
-        let mut r = BufReader::new(file).take(16 * 1024 * 1024);
+        // Gemma 4's tokenizer alone fills 15.05 MiB; a file without `general.type` is read to its end.
+        let mut r = BufReader::new(file).take(64 * 1024 * 1024);
         if number::<4>(&mut r)? != *b"GGUF" || !matches!(u32::from_le_bytes(number(&mut r)?), 2 | 3)
         {
-            return Ok(false);
+            return Ok(None);
         }
         let tensors = u64::from_le_bytes(number(&mut r)?);
         let count = u64::from_le_bytes(number(&mut r)?);
         if tensors == 0 || count > 100_000 {
-            return Ok(false);
+            return Ok(None);
         }
         let mut arch = String::new();
         let mut kind = String::new();
@@ -227,7 +260,7 @@ fn language_gguf(path: &Path) -> bool {
             let ty = u32::from_le_bytes(number(&mut r)?);
             if matches!(key.as_str(), "general.architecture" | "general.type") {
                 if ty != 8 {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 let value = string(&mut r)?;
                 if key == "general.architecture" {
@@ -235,11 +268,14 @@ fn language_gguf(path: &Path) -> bool {
                 } else {
                     kind = value;
                 }
+                if !arch.is_empty() && !kind.is_empty() {
+                    break; // the tokenizer behind them is not needed
+                }
             } else {
                 skip(&mut r, ty, 0)?;
             }
         }
-        Ok((kind.is_empty() || kind == "model")
+        let language = (kind.is_empty() || kind == "model")
             && matches!(
                 arch.as_str(),
                 "llama"
@@ -315,17 +351,51 @@ fn language_gguf(path: &Path) -> bool {
                     | "lfm2"
                     | "lfm2moe"
                     | "minimax-m2"
-            ))
+            );
+        Ok(Some((arch, language)))
     };
-    !path
+    if path
         .file_name()
         .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("mmproj"))
-        && inspect().unwrap_or(false)
+    {
+        return Some((SkipReason::Projector, String::new()));
+    }
+    match inspect() {
+        Ok(Some((_, true))) => None,
+        Ok(Some((arch, false))) => {
+            let shown = arch.chars().filter(|c| !c.is_control()).take(40).collect();
+            Some((SkipReason::NotLanguage, shown))
+        }
+        _ => Some((SkipReason::Unreadable, String::new())),
+    }
 }
 fn local_models(root: &Path) -> Result<Vec<Model>, String> {
+    scan_local(root).map(|scan| scan.0)
+}
+/// The local language models, and what else lies in the llm folder with the reason it is left out.
+fn scan_local(root: &Path) -> Result<(Vec<Model>, Vec<Skipped>), String> {
     let base = llm_root(root)?;
     if !base.exists() {
-        return Ok(vec![]);
+        // Linux tells `LLM` from `llm`; the person sees a folder that DEAS seems to ignore.
+        let lookalike = base
+            .parent()
+            .and_then(|models| std::fs::read_dir(models).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .find(|name| name.eq_ignore_ascii_case("llm") || name.eq_ignore_ascii_case("llms"));
+        return Ok((
+            vec![],
+            lookalike
+                .map(|file| Skipped {
+                    file,
+                    reason: SkipReason::FolderName,
+                    detail: String::new(),
+                })
+                .into_iter()
+                .collect(),
+        ));
     }
     fn walk(
         base: &Path,
@@ -333,6 +403,7 @@ fn local_models(root: &Path) -> Result<Vec<Model>, String> {
         depth: usize,
         seen: &mut usize,
         models: &mut Vec<Model>,
+        skipped: &mut Vec<Skipped>,
     ) -> Result<(), String> {
         if depth > 32 || *seen >= 5000 {
             return Ok(());
@@ -351,35 +422,80 @@ fn local_models(root: &Path) -> Result<Vec<Model>, String> {
                 .file_type()
                 .map_err(|_| "Cannot inspect local llm entry")?;
             let path = entry.path();
-            if ty.is_symlink() {
+            if ty.is_dir() {
+                walk(base, &path, depth + 1, seen, models, skipped)?;
                 continue;
             }
-            if ty.is_dir() {
-                walk(base, &path, depth + 1, seen, models)?;
-            } else if ty.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("gguf"))
+            let extension = path
+                .extension()
+                .map(|s| s.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            let relative = path.strip_prefix(base).unwrap_or(&path).to_string_lossy();
+            let id = relative.replace(std::path::MAIN_SEPARATOR, "/");
+            let problem = if ty.is_symlink() {
+                Some((SkipReason::Link, String::new()))
+            } else if ["safetensors", "sft", "bin", "pt", "pth", "ckpt"]
+                .contains(&extension.as_str())
             {
-                let Some(relative) = path.strip_prefix(base).ok().and_then(Path::to_str) else {
-                    continue;
-                };
-                let id = relative.replace(std::path::MAIN_SEPARATOR, "/");
-                if model_id(&id, Provider::Local).is_ok() && language_gguf(&path) {
-                    models.push(Model {
-                        name: id.clone(),
-                        id,
-                        provider: Provider::Local,
-                    });
-                }
+                Some((SkipReason::Format, String::new()))
+            } else if !ty.is_file() || extension != "gguf" {
+                continue; // readmes, configs
+            } else if path.to_str().is_none() || model_id(&id, Provider::Local).is_err() {
+                Some((SkipReason::Name, String::new()))
+            } else {
+                gguf_problem(&path)
+            };
+            match problem {
+                None => models.push(Model {
+                    name: id.clone(),
+                    id,
+                    provider: Provider::Local,
+                }),
+                Some((reason, detail)) => skipped.push(Skipped {
+                    file: id.chars().filter(|c| !c.is_control()).take(200).collect(),
+                    reason,
+                    detail,
+                }),
             }
         }
         Ok(())
     }
-    let mut models = vec![];
-    walk(&base, &base, 0, &mut 0, &mut models)?;
+    let (mut models, mut skipped) = (vec![], vec![]);
+    walk(&base, &base, 0, &mut 0, &mut models, &mut skipped)?;
     models.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(models)
+    if !models.is_empty() {
+        // Beside a model a projector is as it should be; alone it explains the empty list.
+        skipped.retain(|s| s.reason != SkipReason::Projector);
+    }
+    skipped.sort_by(|a, b| a.file.cmp(&b.file));
+    skipped.truncate(SKIPPED_SHOWN);
+    Ok((models, skipped))
+}
+/// One line per file in Logs, again only when something changed: every model picker scans.
+fn log_skipped(skipped: &[Skipped]) {
+    static LAST: std::sync::Mutex<Vec<Skipped>> = std::sync::Mutex::new(vec![]);
+    let mut last = LAST.lock().unwrap_or_else(|error| error.into_inner());
+    if *last == skipped {
+        return;
+    }
+    for s in skipped.iter().filter(|s| !last.contains(s)) {
+        let why = match s.reason {
+            SkipReason::Projector => {
+                "is a vision projector (mmproj); it needs its model beside it".into()
+            }
+            SkipReason::NotLanguage => format!("is no chat model (GGUF type {})", s.detail),
+            SkipReason::Format => "is no GGUF file".into(),
+            SkipReason::Unreadable => "is no readable GGUF; the download may be incomplete".into(),
+            SkipReason::Link => "is a link; links are not followed".into(),
+            SkipReason::FolderName => "is not the folder name DEAS reads; it must be llm".into(),
+            SkipReason::Name => "has a name DEAS cannot use".to_string(),
+        };
+        crate::logs::push(
+            crate::logs::Source::Deas,
+            &format!("INFO: LLM model discovery: not listed: {} {why}", s.file),
+        );
+    }
+    *last = skipped.to_vec();
 }
 /// The GGUF vision projector belonging to a chat GGUF: a sibling `*mmproj*.gguf` whose
 /// name carries the model's file name; otherwise a lone projector in the folder. A set
@@ -501,11 +617,18 @@ pub async fn models(root: &Path, config: &LlmConfig) -> Result<ModelList, String
     let mut result = ModelList {
         models: vec![],
         warnings: vec![],
+        folder: llm_root(root)
+            .map(|path| path.display().to_string())
+            .unwrap_or_default(),
+        skipped: vec![],
     };
     // Remote listed first in join! so its request starts before the blocking folder scan.
-    let (remote, local) = tokio::join!(remote_models(config), async { local_models(root) });
+    let (remote, local) = tokio::join!(remote_models(config), async { scan_local(root) });
     match local {
-        Ok(models) => result.models = models,
+        Ok((models, skipped)) => {
+            result.models = models;
+            result.skipped = skipped;
+        }
         Err(e) => result.warnings.push(e),
     }
     match remote {
@@ -1130,6 +1253,9 @@ pub async fn native_llm_models(root: String) -> Result<ModelList, String> {
     let config = native_llm_read(root.clone())?;
     let root = std::path::PathBuf::from(root);
     let result = models(&root, &config).await;
+    if let Ok(list) = &result {
+        log_skipped(&list.skipped);
+    }
     if result
         .as_ref()
         .map_or(true, |list| !list.warnings.is_empty())

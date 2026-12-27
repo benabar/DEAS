@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useI18n } from '../../i18n/I18nProvider';
-import { discoverLlmModels, generateLlm, type LlmConfig, type LlmModel, type LlmProvider, type LlmResult } from '../../lib/llm';
+import { discoverLlmModels, generateLlm, type LlmConfig, type LlmModel, type LlmProvider, type LlmResult, type LlmSkipped } from '../../lib/llm';
 import './llm.css';
 
 // The two LLM words of the guard file, saved like Backend → Memory's.
@@ -21,6 +21,7 @@ function EnvironmentLlmPanel({ root }: { root: string }) {
   const [saved, setSaved] = useState<LlmConfig | null>(null);
   const [models, setModels] = useState<LlmModel[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [local, setLocal] = useState<{ folder: string; skipped: LlmSkipped[] }>({ folder: '', skipped: [] });
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +40,7 @@ function EnvironmentLlmPanel({ root }: { root: string }) {
     try {
       const next = await discoverLlmModels(root);
       if (epoch.current !== token) return;
-      setModels(next.models); setWarnings(next.warnings);
+      setModels(next.models); setWarnings(next.warnings); setLocal({ folder: next.folder ?? '', skipped: next.skipped ?? [] });
     } catch (e) {
       if (epoch.current !== token) return;
       // A failed external refresh must not remove previously discovered local models.
@@ -141,6 +142,8 @@ function EnvironmentLlmPanel({ root }: { root: string }) {
         })}
       </select></label>
       {!busy && !dirty && models.length === 0 && <p className="aio-help">{t('llm.models.empty')}</p>}
+      {local.folder && <p className="aio-help" data-llm-folder>{t('llm.folder')} <code>{local.folder}</code></p>}
+      {local.skipped.length > 0 && <div className="aio-help llm-skipped" data-llm-skipped><p>{t('llm.skipped')}</p><ul>{local.skipped.map(s => <li key={s.file}><code>{s.file}</code>: {t(`llm.skip.${s.reason}`, { detail: s.detail || '?' })}</li>)}</ul></div>}
       {warnings.map((warning, index) => <p key={index} role="status" className="aio-help llm-warning">{warning}</p>)}
       <label className="startup-field" data-llm-field="testPrompt"><span>{t('llm.test.prompt')}</span><input value={prompt} placeholder={t('llm.test.defaultPrompt')} disabled={busy} onChange={e => { setPrompt(e.target.value); setResult(null); }} /></label>
       <div className="aio-actions"><button type="button" data-llm-action="test" disabled={busy || dirty || !model} onClick={() => void request('test')}>{t('llm.test')}</button></div>

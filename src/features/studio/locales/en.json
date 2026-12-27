@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "Multi-pass needs DEAS’s post-processing gate on the backend. Restart or upgrade the backend.",
   "studio.jobs.pass": "Pass {pass}/{of}",
   "studio.plan.multiPass": "Multi-pass",
-  "studio.jobs.elapsedHint": "Measured by this window since it first saw the job waiting or running."
+  "studio.jobs.elapsedHint": "Measured by this window since it first saw the job waiting or running.",
+  "studio.quick.videoStart": "When a video is finished",
+  "studio.quick.videoStart.sound": "Play with sound",
+  "studio.quick.videoStart.muted": "Play muted",
+  "studio.quick.videoStart.off": "Do not play"
 }

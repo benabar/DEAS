@@ -31,5 +31,14 @@
   "llm.llmCycleReload": "Reload the LLM after each render",
   "llm.llmCycleReloadNote": "Loads the unloaded model back once no more runs are waiting, so chat answers without a wait. Leave it off if you start run after run by hand.",
   "llm.guardError": "Could not save the setting",
-  "llm.llmCycleUnloadHelp": "Makes room on the graphics card before every picture, video or music run if the LLM server (Ollama, llama-swap or Basalt) runs on this PC. The next chat message loads the model again."
+  "llm.llmCycleUnloadHelp": "Makes room on the graphics card before every picture, video or music run if the LLM server (Ollama, llama-swap or Basalt) runs on this PC. The next chat message loads the model again.",
+  "llm.folder": "Local models are read from:",
+  "llm.skipped": "In this folder, but not listed:",
+  "llm.skip.projector": "this is a vision projector (mmproj). It only works beside its model.",
+  "llm.skip.notLanguage": "this is not a chat model (GGUF type: {detail}).",
+  "llm.skip.format": "this is not a GGUF file. A text encoder belongs in text_encoders.",
+  "llm.skip.unreadable": "this GGUF cannot be read. The download may be incomplete.",
+  "llm.skip.link": "this is a link. Put the file itself here.",
+  "llm.skip.folderName": "this folder must be named llm, in small letters.",
+  "llm.skip.name": "DEAS cannot use this file name. Rename the file."
 }

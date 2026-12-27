@@ -235,3 +235,10 @@ test('an overlay scrollbar on the edge does not hide the picture, anything else 
  await waitFor(()=>expect(last()).toBe(false));
  Reflect.deleteProperty(document,'elementFromPoint');
 });
+
+test('a muted start stays the person’s to undo',async()=>{
+ render(<I18nProvider><NativeVideo source={{path:'/clip.webm'}} label="Clip" autoPlay startMuted/></I18nProvider>);
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith('native_video_open',expect.objectContaining({autoPlay:true,muted:true})));
+ await waitFor(()=>expect(screen.getByRole<HTMLButtonElement>('button',{name:'Mute'}).disabled).toBe(false));
+ expect(vi.mocked(invoke).mock.calls.some(([,a])=>(a as {action?:{kind:string}}).action?.kind==='mute')).toBe(false);
+});

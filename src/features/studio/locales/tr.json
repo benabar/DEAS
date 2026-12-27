@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "Çok geçişli örnekleme için backend’de DEAS işlem sonrası kapısı gerekir. Backend’i yeniden başlatın veya yükseltin.",
   "studio.jobs.pass": "Geçiş {pass}/{of}",
   "studio.plan.multiPass": "Çok geçişli örnekleme",
-  "studio.jobs.elapsedHint": "Bu pencerenin işi beklerken veya çalışırken ilk gördüğü andan beri ölçtüğü süre."
+  "studio.jobs.elapsedHint": "Bu pencerenin işi beklerken veya çalışırken ilk gördüğü andan beri ölçtüğü süre.",
+  "studio.quick.videoStart": "Bir video tamamlandığında",
+  "studio.quick.videoStart.sound": "Sesli oynat",
+  "studio.quick.videoStart.muted": "Sessiz oynat",
+  "studio.quick.videoStart.off": "Oynatma"
 }

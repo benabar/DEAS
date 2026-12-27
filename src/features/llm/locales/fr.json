@@ -31,5 +31,14 @@
   "llm.llmCycleReload": "Recharger le LLM après chaque rendu",
   "llm.llmCycleReloadNote": "Recharge le modèle déchargé dès qu’aucun rendu n’attend plus, pour que le chat réponde sans délai. À laisser désactivé si vous lancez les rendus à la main l’un après l’autre.",
   "llm.guardError": "Impossible d’enregistrer le réglage",
-  "llm.llmCycleUnloadHelp": "Libère la carte graphique avant chaque image, vidéo ou musique si le serveur LLM (Ollama, llama-swap ou Basalt) tourne sur ce PC. Le prochain message du chat recharge le modèle."
+  "llm.llmCycleUnloadHelp": "Libère la carte graphique avant chaque image, vidéo ou musique si le serveur LLM (Ollama, llama-swap ou Basalt) tourne sur ce PC. Le prochain message du chat recharge le modèle.",
+  "llm.folder": "Les modèles locaux sont lus dans :",
+  "llm.skipped": "Dans ce dossier, mais absents de la liste :",
+  "llm.skip.projector": "c’est un projecteur de vision (mmproj). Il ne fonctionne qu’à côté de son modèle.",
+  "llm.skip.notLanguage": "ce n’est pas un modèle de chat (type GGUF : {detail}).",
+  "llm.skip.format": "ce n’est pas un fichier GGUF. Un encodeur de texte va dans text_encoders.",
+  "llm.skip.unreadable": "ce GGUF est illisible. Le téléchargement est peut-être incomplet.",
+  "llm.skip.link": "c’est un lien. Placez ici le fichier lui-même.",
+  "llm.skip.folderName": "ce dossier doit s’appeler llm, en minuscules.",
+  "llm.skip.name": "DEAS ne peut pas utiliser ce nom de fichier. Renommez le fichier."
 }

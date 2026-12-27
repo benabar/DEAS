@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "Le multi-passe a besoin du nœud de post-traitement de DEAS dans le backend. Redémarrez ou mettez à jour le backend.",
   "studio.jobs.pass": "Passe {pass}/{of}",
   "studio.plan.multiPass": "Multi-passe",
-  "studio.jobs.elapsedHint": "Mesuré par cette fenêtre depuis qu’elle a vu la tâche en attente ou en cours."
+  "studio.jobs.elapsedHint": "Mesuré par cette fenêtre depuis qu’elle a vu la tâche en attente ou en cours.",
+  "studio.quick.videoStart": "Quand une vidéo est terminée",
+  "studio.quick.videoStart.sound": "Lire avec le son",
+  "studio.quick.videoStart.muted": "Lire sans le son",
+  "studio.quick.videoStart.off": "Ne pas lire"
 }

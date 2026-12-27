@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "Multi-Pass braucht das Nachbearbeitungs-Gate von DEAS im Backend. Starte das Backend neu oder aktualisiere es.",
   "studio.jobs.pass": "Durchgang {pass}/{of}",
   "studio.plan.multiPass": "Multi-Pass",
-  "studio.jobs.elapsedHint": "Von diesem Fenster gemessen, seit es den Auftrag wartend oder laufend gesehen hat."
+  "studio.jobs.elapsedHint": "Von diesem Fenster gemessen, seit es den Auftrag wartend oder laufend gesehen hat.",
+  "studio.quick.videoStart": "Wenn ein Video fertig ist",
+  "studio.quick.videoStart.sound": "Mit Ton abspielen",
+  "studio.quick.videoStart.muted": "Stumm abspielen",
+  "studio.quick.videoStart.off": "Nicht abspielen"
 }

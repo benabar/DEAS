@@ -1,5 +1,21 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Finished-video start and local model reasons (0.4.37, 2026-12-27)
+
+User report: a Gemma 4 GGUF in `llm` was not recognised, and finished videos start with sound.
+
+- **Gemma 4 is recognised.** The headers of seven published Gemma 4 GGUF repositories: architecture `gemma4`, 15.05 MiB of metadata each (limit was 16); `language_gguf` accepts a real E4B file. The reporter's own cause is unknown. `gguf_problem` now stops once architecture and type are read, and the limit is 64 MiB.
+- **Reasons:** `scan_local` returns the left-out files; tests cover each reason except an unusable file name.
+- **Video start:** tests for the three choices on the Linux player and that a muted start can be undone.
+- **Not checked:** the sound in the real app on Linux and Windows.
+
+## Recent jobs were no longer saved (0.4.37, 2026-12-27)
+
+Every start logged `Generation history operation=open … could not be opened safely`. `jobs_history.rs::load` recompiles each saved intent; four ACE Music V1 Flash jobs of 0.4.4 carry `modelsDir`/`ckptName`, which the recipe no longer has, and one failure refused the whole file. `load` now leaves out a record whose intent does not compile, and `Writer::open` first keeps the original as `recent-generation-history.set-aside.json`. Every other fault (JSON, schema, ids, paths, size) still refuses the file untouched.
+
+- On a copy of the affected file: 6 of 10 jobs open, a new one is saved, the backup is byte-identical. Rust: 2,895 passed serially, Clippy clean.
+- **Not checked:** the start of the real app with the affected profile.
+
 ## Requests from other websites (B-15, B-16, 0.4.37 and node pack 0.5.93, 2026-12-27)
 
 Cause: `--enable-cors-header` replaces ComfyUI's origin check and refuses nothing. `origin_guard.py` (installed as `custom_nodes/deas_origin_guard.py`) now runs before every other middleware; `backend.rs::refuses_websites` asks the started backend once with a foreign Origin and once with a foreign Host, and stops it unless both answer 403.

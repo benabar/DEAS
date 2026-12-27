@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "Для многопроходности нужен узел постобработки DEAS в бэкенде. Перезапустите или обновите бэкенд.",
   "studio.jobs.pass": "Проход {pass}/{of}",
   "studio.plan.multiPass": "Многопроходность",
-  "studio.jobs.elapsedHint": "Измерено этим окном с момента, когда оно увидело задачу в ожидании или в работе."
+  "studio.jobs.elapsedHint": "Измерено этим окном с момента, когда оно увидело задачу в ожидании или в работе.",
+  "studio.quick.videoStart": "Когда видео готово",
+  "studio.quick.videoStart.sound": "Воспроизводить со звуком",
+  "studio.quick.videoStart.muted": "Воспроизводить без звука",
+  "studio.quick.videoStart.off": "Не воспроизводить"
 }

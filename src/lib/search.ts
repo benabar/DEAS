@@ -71,6 +71,7 @@ export const searchIndex: readonly SearchEntry[] = [
   { view: studio, studioTab: 'generate', beginnerTab: 'generate', tab: 'beginner.navigation', section: 'settings.button', label: 'settings.button', target: '.beginner-backend', aliases: ['engine', 'backend setup'] },
   { view: studio, studioTab: 'generate', tab: 'beginner.navigation', section: 'beginner.experience', label: 'beginner.experience', target: '.experience-switch', aliases: ['beginner', 'advanced', 'mode'] },
   { view: 'backend', tab: 'settings.button', section: 'studio.quick.title', label: 'memory.freeNow', target: '[data-quick-free-memory]', aliases: ['free vram', 'free ram', 'unload models', 'release vram', 'clear cache'] },
+  { view: 'backend', tab: 'settings.button', section: 'studio.quick.title', label: 'studio.quick.videoStart', target: '[data-quick-video-start]', aliases: ['autoplay', 'auto play', 'mute', 'silent', 'video sound', 'play finished video'] },
   { view: 'backend', tab: 'settings.button', section: 'studio.quick.title', label: 'theme.ui.refresh', target: '[data-theme-action="refresh"]', aliases: ['reload themes', 'theme packs'], reason: 'theme.ui.chooseEnvironment' },
   { view: 'backend', tab: 'settings.button', section: 'studio.quick.title', label: 'theme.ui.editThemes', target: '[data-theme-action="edit"]', aliases: ['theme editor', 'new theme', 'custom theme'], reason: 'theme.ui.chooseEnvironment' },
   // Studio · settings
@@ -510,7 +511,7 @@ export const searchIndex: readonly SearchEntry[] = [
   { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.provider', target: '[data-llm-field="provider"]', aliases: ['provider', 'ollama', 'openai', 'local models'], reason: 'search.reason.installed' },
   { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.baseUrl', target: '[data-llm-field="baseUrl"]', aliases: ['endpoint', 'base url', 'server address', 'openai compatible'], reason: 'search.reason.installed' },
   { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.apiKey', target: '[data-llm-field="apiKey"]', aliases: ['api key', 'token', 'secret'], reason: 'search.reason.installed' },
-  { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.test.model', target: '[data-llm-field="testModel"]', aliases: ['choose model', 'available models'], reason: 'search.reason.installed' },
+  { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.test.model', target: '[data-llm-field="testModel"]', aliases: ['choose model', 'available models', 'model not listed', 'llm folder', 'gguf'], reason: 'search.reason.installed' },
   { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.test', target: '[data-llm-action="test"]', aliases: ['test model', 'try model'], reason: 'search.reason.installed' },
   { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.save', target: '[data-llm-action="save"]', aliases: ['save llm settings'], reason: 'search.reason.installed' },
   { view: 'backend', panel: 'llm', tab: 'settings.button', section: 'search.section.panes', label: 'llm.title', target: '.llm-panel', aliases: ['endpoint', 'server'], reason: 'search.reason.installed' },
@@ -629,7 +630,7 @@ export function revealTarget(target: string): RevealOutcome {
   if(target==='#beginner-mode'||target.startsWith('[data-music-')||target.startsWith('[data-ace-'))flushSync(()=>document.querySelector<HTMLButtonElement>('[data-pane-toggle="settings"][aria-expanded="false"]')?.click());
   if(target.startsWith('[data-music-prompt='))flushSync(()=>document.querySelector<HTMLButtonElement>('[data-pane-toggle="prompt"][aria-expanded="false"]')?.click());
   if(target.startsWith('[data-video-role')||target==='[data-video-refmods-clear]')flushSync(()=>document.querySelector<HTMLButtonElement>('[data-open-references]')?.click());
-  if(target==='.experience-switch'||target.startsWith('[data-theme-action='))document.querySelector<HTMLButtonElement>('.studio-quick > button[aria-expanded="false"]')?.click();
+  if(target==='.experience-switch'||target==='[data-quick-video-start]'||target.startsWith('[data-theme-action='))document.querySelector<HTMLButtonElement>('.studio-quick > button[aria-expanded="false"]')?.click();
   if (target.startsWith('.wb-post') || target.startsWith('[data-audio-enhance="post"]') || target.startsWith('[data-post-card=')) {
     const dock = document.querySelector<HTMLButtonElement>('[data-dock-tab="post"]:not([aria-selected="true"])');
     if (dock) {

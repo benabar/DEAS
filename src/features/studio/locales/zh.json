@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "多次采样需要后端中的 DEAS 后处理节点。请重启或升级后端。",
   "studio.jobs.pass": "第 {pass}/{of} 遍",
   "studio.plan.multiPass": "多次采样",
-  "studio.jobs.elapsedHint": "从本窗口首次看到任务排队或运行时开始计时。"
+  "studio.jobs.elapsedHint": "从本窗口首次看到任务排队或运行时开始计时。",
+  "studio.quick.videoStart": "视频完成时",
+  "studio.quick.videoStart.sound": "有声播放",
+  "studio.quick.videoStart.muted": "静音播放",
+  "studio.quick.videoStart.off": "不播放"
 }

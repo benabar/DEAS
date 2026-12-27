@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "マルチパスにはバックエンドの DEAS 後処理ゲートが必要です。バックエンドを再起動または更新してください。",
   "studio.jobs.pass": "パス {pass}/{of}",
   "studio.plan.multiPass": "マルチパス",
-  "studio.jobs.elapsedHint": "このウィンドウがジョブの待機または実行を最初に確認してからの時間です。"
+  "studio.jobs.elapsedHint": "このウィンドウがジョブの待機または実行を最初に確認してからの時間です。",
+  "studio.quick.videoStart": "動画が完成したとき",
+  "studio.quick.videoStart.sound": "音声ありで再生",
+  "studio.quick.videoStart.muted": "ミュートで再生",
+  "studio.quick.videoStart.off": "再生しない"
 }

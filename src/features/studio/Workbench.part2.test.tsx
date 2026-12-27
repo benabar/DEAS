@@ -1,3 +1,4 @@
+import { setVideoStart } from '../../lib/videoStart';
 import { adopt, h3VideoFiles, askCancel, askConfirm, askDialog, choosePipe, clickMedia, collection, dock, dropTile, evidence, heldJob, ltxModels, mediaEntries, sharedNativeDropFailure as nativeDropFailure, sharedNativeDrops as nativeDrops, pipe, projectFixture, promptDrop, recentHistoryRecord, referenceModels, referenceNodes, refsEvidence, reorderReferences, sessionModel, sessionModels, sessionSettings, settingsDrop, videoEvidence } from './Workbench.testHarness';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
@@ -992,6 +993,17 @@ test.each([true,false])('native video playback uses captured root when available
   render(<I18nProvider><Workbench endpoint="http://new:7802/" roots={{output:'/new-env/output'}}/></I18nProvider>);
   await waitFor(()=>expect(invoke).toHaveBeenCalledWith('native_video_open',expect.objectContaining({source:owned?{path:'/old-env/output/raw/clip.mp4'}:{baseUrl:job.baseUrl,filename:'clip.mp4',subfolder:'raw',type:'output'}})));
  }finally{cleanup();agent.mockRestore();}
+});
+
+test.each([['sound',true,false],['muted',true,true],['off',false,false]] as const)('a finished video follows the choice in Quick Settings (%s)',async(choice,autoPlay,muted)=>{
+ const agent=vi.spyOn(navigator,'userAgent','get').mockReturnValue('Linux');
+ setVideoStart(choice);
+ try{
+  const job={...heldJob('start-video','succeeded'),outputRoot:'/out',outputs:[{filename:'clip.mp4',subfolder:'raw',type:'output' as const}]};
+  vi.mocked(readCurrentWorkbench).mockResolvedValue(collection([job]));
+  render(<I18nProvider><Workbench endpoint="http://original:7801/" roots={{output:'/out'}}/></I18nProvider>);
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('native_video_open',expect.objectContaining({source:{path:'/out/raw/clip.mp4'},autoPlay,muted})));
+ }finally{setVideoStart('sound');cleanup();agent.mockRestore();}
 });
 
 test.each(['reply','lost reply','rejected'] as const)('real IPC admission survives remount before native reservation (%s)',async outcome=>{

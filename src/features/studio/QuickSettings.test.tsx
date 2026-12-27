@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { I18nProvider } from '../../i18n/I18nProvider';
@@ -189,4 +189,16 @@ test('holds the Beginner/Advanced switch while a movie is being made, and says w
  expect(document.getElementById(control.getAttribute('aria-describedby')!)!.textContent).toBe('Available again when “Make the movie” is finished or stopped and no movie scene is running.');
  view.rerender(at(false));fireEvent.click(screen.getByRole('switch',{name:'Advanced'}));
  expect(onExperience).toHaveBeenCalledWith('beginner');
+});
+
+test('remembers what a finished video does: sound unless changed',()=>{
+ cleanup();localStorage.clear();localStorage.setItem('deas.locale.v1','en');
+ const open=()=>{const view=render(<I18nProvider><QuickSettings/></I18nProvider>);fireEvent.click(screen.getByRole('button',{name:'Quick Settings'}));return view;};
+ const pressed=()=>[...document.querySelectorAll('[data-video-start]')].filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.textContent);
+ const view=open();
+ expect(pressed()).toEqual(['Play with sound']);
+ fireEvent.click(screen.getByRole('button',{name:'Do not play'}));
+ expect(pressed()).toEqual(['Do not play']);
+ view.unmount();open();
+ expect(pressed()).toEqual(['Do not play']);
 });

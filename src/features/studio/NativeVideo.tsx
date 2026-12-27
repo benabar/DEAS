@@ -35,13 +35,15 @@ function onScrollbar(el:HTMLElement,r:DOMRect,hit:Element|null,x:number,y:number
 /** Widest strip an overlay scrollbar answers for, in CSS pixels (measured in WebKitGTK: 21). */
 const SCROLLBAR=24;
 
-export function NativeVideo({source,label,active=true,autoPlay=false,loop=false,onSize,onStatus,controlRef,muted,audioOnly=false,controls,resume,onTogglePlayback,frameStep=false,compare}:{source:VideoSource;label:string;active?:boolean;autoPlay?:boolean;loop?:boolean;onSize?:(w:number,h:number)=>void;onStatus?:(status:NativeVideoStatus)=>void;controlRef?:RefObject<NativeVideoControl|null>;muted?:boolean;audioOnly?:boolean;controls?:ReactNode;resume?:number;onTogglePlayback?:()=>void;
+export function NativeVideo({source,label,active=true,autoPlay=false,loop=false,onSize,onStatus,controlRef,muted,startMuted=false,audioOnly=false,controls,resume,onTogglePlayback,frameStep=false,compare}:{source:VideoSource;label:string;active?:boolean;autoPlay?:boolean;loop?:boolean;onSize?:(w:number,h:number)=>void;onStatus?:(status:NativeVideoStatus)=>void;controlRef?:RefObject<NativeVideoControl|null>;muted?:boolean;audioOnly?:boolean;controls?:ReactNode;resume?:number;onTogglePlayback?:()=>void;
+ /** Silent when it opens, but the person can unmute; `muted` holds the sound off. */
+ startMuted?:boolean;
  /** Frame-step buttons, frame counter and the `,`/`.`/Shift+←/→ keys (PLAN L-07 F1). */
  frameStep?:boolean;compare?:NativeCompare}) {
  const {t}=useI18n();
  const surface=useRef<HTMLDivElement>(null),size=useRef(onSize);size.current=onSize;
  const report=useRef(onStatus);report.current=onStatus;
- const modes=useRef({muted,audioOnly});modes.current={muted,audioOnly};
+ const modes=useRef({muted:muted??startMuted,audioOnly});modes.current={muted:muted??startMuted,audioOnly};
  const resumeRef=useRef(resume);resumeRef.current=resume;
  const owner=useRef('');
  const root=useRef<HTMLDivElement>(null);
@@ -77,7 +79,7 @@ export function NativeVideo({source,label,active=true,autoPlay=false,loop=false,
     }
    } catch(e){if(!disposed){setError(String(e));ready=false;void close();}} finally {busy=false;}
   };
-  void invoke('native_video_open',{id:token,source:JSON.parse(sourceKey),autoPlay,repeat:loop,muted:modes.current.muted??false,...(comparePath?{compare:comparePath}:{})}).then(()=>{
+  void invoke('native_video_open',{id:token,source:JSON.parse(sourceKey),autoPlay,repeat:loop,muted:modes.current.muted,...(comparePath?{compare:comparePath}:{})}).then(()=>{
    if(disposed){void close();return;}
    ready=true;setId(token);
    // Growing previews reopen per revision; resume keeps the watched position (one seek per open).

@@ -22,8 +22,8 @@ export async function frameToInput(video: string, index: number, count: number):
  * (Generate's own actions for a picture, the ones the Analysis frame picker offers) a row under the player sends the frame on
  * screen: it is extracted by number with FFmpeg, copied into Input and handed to the chosen action. Nothing is sent before a click.
  */
-export function StepVideo({ path, src, label, active = true, autoPlay = false, loop = false, onError, frameActions, onSize }: {
-  path: string; src: string | undefined; label: string; active?: boolean; autoPlay?: boolean; loop?: boolean;
+export function StepVideo({ path, src, label, active = true, autoPlay = false, startMuted = false, loop = false, onError, frameActions, onSize }: {
+  path: string; src: string | undefined; label: string; active?: boolean; autoPlay?: boolean; startMuted?: boolean; loop?: boolean;
   onError?: ReactEventHandler<HTMLVideoElement>;
   frameActions?: (item: MediaItem) => MediaAction[];
   onSize?: (width: number, height: number) => void;
@@ -58,11 +58,11 @@ export function StepVideo({ path, src, label, active = true, autoPlay = false, l
     } finally { setBusy(false); }
   };
   const player = nativeVideo()
-    ? <NativeVideo key={path} source={{ path }} label={label} active={active} autoPlay={autoPlay} loop={loop} frameStep onSize={onSize}
+    ? <NativeVideo key={path} source={{ path }} label={label} active={active} autoPlay={autoPlay} startMuted={startMuted} loop={loop} frameStep onSize={onSize}
         onStatus={s => moved(s.position, s.fps ?? 0, s.duration)}/>
     : <WebFrameVideo key={path} path={path} src={src} label={label}
         onPosition={(position, fps) => moved(position, fps, at.current.duration)}
-        video={{ autoPlay, loop, onError, onLoadedMetadata: e => { at.current.duration = e.currentTarget.duration || 0; onSize?.(e.currentTarget.videoWidth, e.currentTarget.videoHeight); } }}/>;
+        video={{ autoPlay, muted: startMuted, loop, onError, onLoadedMetadata: e => { at.current.duration = e.currentTarget.duration || 0; onSize?.(e.currentTarget.videoWidth, e.currentTarget.videoHeight); } }}/>;
   if (!frameActions) return player;
   return <div className="step-video" data-step-video>
     {player}

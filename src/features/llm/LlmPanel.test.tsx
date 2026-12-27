@@ -233,3 +233,20 @@ it('offers an API key for OpenAI-compatible servers only, saves it trimmed and d
   fireEvent.click(button('Save LLM settings'));
   await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('native_llm_write', { root: '/env', config: { provider: 'ollama', baseUrl: config.baseUrl } }));
 });
+
+it('names the folder it reads and why a file in it is not listed', async () => {
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_llm_models'
+    ? { models: [], warnings: [], folder: '/env/ComfyUI/models/llm', skipped: [{ file: 'gemma4.safetensors', reason: 'format', detail: '' }, { file: 'mtp-gemma-4.gguf', reason: 'notLanguage', detail: 'gemma4-assistant' }] }
+    : base(command, args));
+  const { container } = render(ui()); await ready();
+  expect(container.querySelector('[data-llm-folder]')!.textContent).toBe('Local models are read from: /env/ComfyUI/models/llm');
+  expect([...container.querySelectorAll('[data-llm-skipped] li')].map(li => li.textContent)).toEqual([
+    'gemma4.safetensors: this is not a GGUF file. A text encoder belongs in text_encoders.',
+    'mtp-gemma-4.gguf: this is not a chat model (GGUF type: gemma4-assistant).',
+  ]);
+});
+it('shows no list when every file is offered', async () => {
+  const { container } = render(ui()); await ready();
+  expect(container.querySelector('[data-llm-skipped]')).toBeNull();
+});

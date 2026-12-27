@@ -3,6 +3,11 @@
 ## 0.4.37 (unreleased)
 
 - **Security: other websites can no longer send commands to the DEAS backend.** ComfyUI runs only on your PC, but a page open in your browser could reach it when it found the port, which changes at every start: queue or stop jobs, overwrite input files, write workflows, and through the DaSiWa nodes send a picture from the input folder to a foreign server. Now only DEAS and ComfyUI's own page are accepted, and the backend does not start when this protection is missing. Restart the backend once. The DaSiWa node pack 0.5.93 closes the same gaps on its side: **Backend → Upgrade**.
+- **Fixed: the recent jobs stopped being saved after an update.** One old job whose settings DEAS no longer knows (ACE Music V1 Flash from 0.4.4 did this) made the whole list read-only at every start. Such jobs are now left out, the others stay and new ones are saved. The old file is kept beside it as `recent-generation-history.set-aside.json`.
+- **Added: choose what a finished video does.** **Quick Settings → When a video is finished**: *Play with sound* (as before), *Play muted* or *Do not play*. Muted is only the start; the sound button still works.
+- **Changed: Quick Settings shows everything at once.** It scrolls only when the window is too low for it. The path of the themes folder is gone.
+- **Added: DEAS says why a local language model is not listed.** **Backend → LLM backend** shows the folder it reads and names the files in it that it does not offer, each with the reason: no GGUF, no chat model, unfinished download, a link, or a projector without its model. **Logs** has the same, one line for each file. A folder spelled `LLM` on Linux is named too.
+- **Fixed: a chat model with a very large tokenizer could be missing from the list.** DEAS read only the first 16 MB of a GGUF; Gemma 4 already fills 15.
 - **Fixed: a reference pack keeps a RefMod's *Role in Prompt Forge*.** The H3 Director (node pack 0.5.95) can mark a RefMod as identity, motion or custom. DEAS dropped that when it loaded and saved the pack. DEAS keeps it now; its own runs do not use it.
 
 ## 0.4.36

@@ -4,7 +4,10 @@ export type LlmProvider = 'local' | 'ollama' | 'openai';
 export interface LlmConfig { provider: LlmProvider; baseUrl: string; apiKey?: string }
 export interface LlmModelRef { id: string; provider: LlmProvider }
 export interface LlmModel extends LlmModelRef { name: string }
-export interface LlmModels { models: LlmModel[]; warnings: string[] }
+export type LlmSkipReason = 'projector' | 'notLanguage' | 'format' | 'unreadable' | 'link' | 'folderName' | 'name';
+/** A file in the llm folder that is not offered, and why; `detail` is the GGUF type of a model that is no language model. */
+export interface LlmSkipped { file: string; reason: LlmSkipReason; detail: string }
+export interface LlmModels { models: LlmModel[]; warnings: string[]; folder?: string; skipped?: LlmSkipped[] }
 /** `contextTokens`: the window the request needs (4096, 8192, 16384 or 32768); absent = 4096. `json`: the answer must be one JSON object (Ollama and the local runner constrain decoding). */
 export interface LlmRequest { model: LlmModelRef; system: string; prompt: string; maxTokens: number; temperature: number; contextTokens?: number; json?: boolean }
 export interface LlmResult { text: string; backend: LlmProvider }

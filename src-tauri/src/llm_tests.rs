@@ -1873,3 +1873,86 @@ async fn a_cancelled_generation_ends_at_once_and_drops_its_work() {
         .await
         .is_err());
 }
+
+#[test]
+fn files_that_are_not_offered_are_named_with_the_reason() {
+    let root = tempfile::tempdir().unwrap();
+    let base = local_fixture(root.path());
+    gguf(
+        &base.join("mtp-gemma-4.gguf"),
+        "gemma4-assistant",
+        Some("model"),
+    );
+    std::fs::write(base.join("gemma4_e4b.safetensors"), b"x").unwrap();
+    std::fs::write(base.join("readme.txt"), b"x").unwrap();
+    let reason = |found: &[Skipped], file: &str| {
+        found
+            .iter()
+            .find(|s| s.file == file)
+            .map(|s| (s.reason, s.detail.clone()))
+    };
+    let (models, skipped) = scan_local(root.path()).unwrap();
+    assert_eq!(models.len(), 1);
+    let plain = |r| Some((r, String::new()));
+    let kind = |arch: &str| Some((SkipReason::NotLanguage, arch.to_string()));
+    assert_eq!(
+        reason(&skipped, "mtp-gemma-4.gguf"),
+        kind("gemma4-assistant")
+    );
+    assert_eq!(reason(&skipped, "diffusion.gguf"), kind("flux"));
+    assert_eq!(
+        reason(&skipped, "gemma4_e4b.safetensors"),
+        plain(SkipReason::Format)
+    );
+    assert_eq!(
+        reason(&skipped, "invalid.gguf"),
+        plain(SkipReason::Unreadable)
+    );
+    // Beside a model the projector is no problem; hidden files and notes are never named.
+    for file in ["mmproj-llama.gguf", "readme.txt", ".hidden/secret.gguf"] {
+        assert_eq!(reason(&skipped, file), None, "{file}");
+    }
+    std::fs::remove_file(base.join(&models[0].id)).unwrap();
+    let (models, skipped) = scan_local(root.path()).unwrap();
+    assert!(models.is_empty());
+    assert_eq!(
+        reason(&skipped, "mmproj-llama.gguf"),
+        plain(SkipReason::Projector)
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/somewhere/a.gguf", base.join("link.gguf")).unwrap();
+        let (_, skipped) = scan_local(root.path()).unwrap();
+        assert_eq!(reason(&skipped, "link.gguf"), plain(SkipReason::Link));
+        std::fs::rename(&base, base.with_file_name("LLM")).unwrap();
+        let (_, skipped) = scan_local(root.path()).unwrap();
+        assert_eq!(reason(&skipped, "LLM"), plain(SkipReason::FolderName));
+    }
+}
+#[test]
+fn a_large_tokenizer_does_not_hide_a_model_without_a_type() {
+    // Gemma 4 GGUFs carry 15 MiB of tokenizer; a bigger one must still be listed.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.gguf");
+    let mut bytes = b"GGUF".to_vec();
+    bytes.extend(3u32.to_le_bytes());
+    bytes.extend(1u64.to_le_bytes());
+    bytes.extend(2u64.to_le_bytes());
+    let text = |bytes: &mut Vec<u8>, value: &str| {
+        bytes.extend((value.len() as u64).to_le_bytes());
+        bytes.extend(value.as_bytes());
+    };
+    text(&mut bytes, "tokenizer.ggml.tokens");
+    bytes.extend(9u32.to_le_bytes());
+    bytes.extend(8u32.to_le_bytes());
+    bytes.extend(700_000u64.to_le_bytes());
+    for _ in 0..700_000 {
+        text(&mut bytes, "a token of some length");
+    }
+    text(&mut bytes, "general.architecture");
+    bytes.extend(8u32.to_le_bytes());
+    text(&mut bytes, "gemma4");
+    assert!(bytes.len() > 20 * 1024 * 1024);
+    std::fs::write(&path, bytes).unwrap();
+    assert!(language_gguf(&path));
+}

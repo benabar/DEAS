@@ -2029,5 +2029,9 @@
   "studio.run.multiPass.gateMissing": "멀티패스에는 백엔드의 DEAS 후처리 게이트가 필요합니다. 백엔드를 다시 시작하거나 업그레이드하세요.",
   "studio.jobs.pass": "패스 {pass}/{of}",
   "studio.plan.multiPass": "멀티패스",
-  "studio.jobs.elapsedHint": "이 창이 작업의 대기 또는 실행을 처음 확인한 뒤부터 잰 시간입니다."
+  "studio.jobs.elapsedHint": "이 창이 작업의 대기 또는 실행을 처음 확인한 뒤부터 잰 시간입니다.",
+  "studio.quick.videoStart": "동영상이 완성되면",
+  "studio.quick.videoStart.sound": "소리와 함께 재생",
+  "studio.quick.videoStart.muted": "음소거로 재생",
+  "studio.quick.videoStart.off": "재생하지 않음"
 }

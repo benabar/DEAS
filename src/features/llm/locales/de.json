@@ -31,5 +31,14 @@
   "llm.llmCycleReload": "LLM nach jedem Render wieder laden",
   "llm.llmCycleReloadNote": "Lädt das entladene Modell wieder, sobald keine Läufe mehr warten, damit der Chat ohne Wartezeit antwortet. Aus lassen, wenn du von Hand einen Lauf nach dem anderen startest.",
   "llm.guardError": "Einstellung konnte nicht gespeichert werden",
-  "llm.llmCycleUnloadHelp": "Macht vor jedem Bild-, Video- oder Musiklauf Platz auf der Grafikkarte, wenn der LLM-Server (Ollama, llama-swap oder Basalt) auf diesem PC läuft. Die nächste Chat-Nachricht lädt das Modell wieder."
+  "llm.llmCycleUnloadHelp": "Macht vor jedem Bild-, Video- oder Musiklauf Platz auf der Grafikkarte, wenn der LLM-Server (Ollama, llama-swap oder Basalt) auf diesem PC läuft. Die nächste Chat-Nachricht lädt das Modell wieder.",
+  "llm.folder": "Lokale Modelle werden hier gelesen:",
+  "llm.skipped": "In diesem Ordner, aber nicht in der Liste:",
+  "llm.skip.projector": "das ist ein Vision-Projektor (mmproj). Er funktioniert nur neben seinem Modell.",
+  "llm.skip.notLanguage": "das ist kein Chat-Modell (GGUF-Typ: {detail}).",
+  "llm.skip.format": "das ist keine GGUF-Datei. Ein Text-Encoder gehört in text_encoders.",
+  "llm.skip.unreadable": "diese GGUF ist nicht lesbar. Vielleicht ist der Download unvollständig.",
+  "llm.skip.link": "das ist eine Verknüpfung. Lege die Datei selbst hierher.",
+  "llm.skip.folderName": "dieser Ordner muss llm heißen, in Kleinbuchstaben.",
+  "llm.skip.name": "DEAS kann diesen Dateinamen nicht verwenden. Benenne die Datei um."
 }

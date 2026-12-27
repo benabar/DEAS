@@ -3,5 +3,8 @@
 .llm-panel .startup-field { display: grid; grid-template-columns: minmax(10rem, 16rem) minmax(0, 22rem); align-items: center; gap: .5rem; font-size: .85rem; }
 .llm-panel input, .llm-panel select { min-width: 0; width: 100%; }
 .llm-result, .llm-panel .aio-error { min-width: 0; overflow-wrap: anywhere; }
+.llm-skipped p, .llm-skipped ul { margin: 0; }
+.llm-skipped ul { padding-left: 1.1rem; }
+.llm-panel code { overflow-wrap: anywhere; }
 .llm-result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .llm-panel .startup-field { grid-template-columns: minmax(0, 1fr); } }
