@@ -11,6 +11,8 @@ assert os.environ.get('PYTHONPATH') is None
 port=int(args[args.index('--port')+1])
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
+  if self.headers.get('Origin') or not self.headers.get('Host','').startswith('127.0.0.1'):
+   self.send_response(403); self.send_header('Content-Length','0'); self.end_headers(); return
   with open('requests.log','a') as f: f.write(self.path+'\n')
   body=json.dumps({'FixtureNode':{}} if self.path=='/object_info' else {'devices':[{'name':'CPU fixture'}]}).encode()
   self.send_response(200); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -284,6 +286,44 @@ fn running_interrupt_source_backed_launch_proof_and_queue_race() {
 }
 
 #[test]
+fn backend_that_accepts_other_websites_is_stopped() {
+    // Neither a missing Origin check nor a missing Host check may reach "running".
+    for (from, to) in [
+        ("self.headers.get('Origin') or ", ""),
+        (
+            " or not self.headers.get('Host','').startswith('127.0.0.1')",
+            "",
+        ),
+    ] {
+        assert!(SERVER.contains(from));
+        let (_tmp, approved) = fixture(&SERVER.replace(from, to));
+        let lifecycle = Lifecycle::default();
+        lifecycle.launch(approved, Duration::from_secs(10)).unwrap();
+        let status = await_state(&lifecycle, "failed");
+        assert!(status.error.unwrap().contains("deas_origin_guard.py"));
+        assert!(status.endpoint.is_none());
+    }
+}
+
+#[test]
+fn origin_guard_python_contract_fixture() {
+    let result = Command::new("/usr/bin/python3")
+        .args([
+            "-c",
+            include_str!("origin_guard_tests.py"),
+            include_str!("origin_guard.py"),
+        ])
+        .env_remove("PYTHONPATH")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn output_naming_python_contract_fixture() {
     let result = Command::new("/usr/bin/python3")
         .args([
@@ -459,6 +499,7 @@ fn image_prompting_installed_before_owned_child_start() {
             "deas_image_postprocess.py",
             "deas_image_prompting.py",
             "deas_lying_sigma.py",
+            "deas_origin_guard.py",
             "deas_output_naming.py",
             "deas_overdrive.py",
             "deas_ram_reserve.py",
@@ -486,6 +527,7 @@ fn image_prompting_install_rejects_linked_files_and_directories() {
     assert_eq!(fs::read_to_string(&foreign).unwrap(), "untouched");
     fs::remove_file(plugin).unwrap();
     fs::remove_file(directory.join("deas_output_naming.py")).unwrap();
+    fs::remove_file(directory.join("deas_origin_guard.py")).unwrap();
     fs::remove_dir(&directory).unwrap();
     let foreign_directory = tmp.path().join("foreign_nodes");
     fs::create_dir(&foreign_directory).unwrap();
@@ -715,13 +757,13 @@ fn stalled_owned_http_respects_overall_readiness_deadline() {
 fn running_child_losing_owned_listener_is_failed_not_adopted() {
     let script = SERVER.replace(
         "server.serve_forever()",
-        "server.handle_request(); server.handle_request(); time.sleep(0.3)\ntime.sleep(60)",
+        "[server.handle_request() for _ in range(4)]; time.sleep(0.3)\ntime.sleep(60)",
     );
     let (_tmp, approved) = fixture(&script);
     let lifecycle = Lifecycle::default();
     lifecycle.launch(approved, Duration::from_secs(2)).unwrap();
     assert_eq!(await_state(&lifecycle, "running").state, "running");
-    // The fixture closes its listener after both probes but stays alive.
+    // The fixture closes its listener after the two API probes and the two request-guard probes but stays alive.
     let status = await_state(&lifecycle, "failed");
     assert!(status.endpoint.is_none());
     assert!(!status.generation_ready);

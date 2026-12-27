@@ -1454,7 +1454,7 @@ def replay(session_dir, logbuf):
 # keeps a gate from silently testing released adapter code instead of the change under review -
 # that is what happened to the P-02 readback fix on 2026-11-19. Originals come back in every path.
 SHIPPED_ADAPTERS = ('h3_stream_video', 'image_prompting', 'image_postprocess', 'sam3_video_window',
-                    'lying_sigma', 'output_naming', 'running_interrupt')
+                    'lying_sigma', 'origin_guard', 'output_naming', 'running_interrupt')
 
 
 def _restore_pairs(pairs):

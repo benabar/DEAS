@@ -959,6 +959,13 @@ impl Lifecycle {
         let root = Path::new(&approved.plan.request.storage_path);
         let environment_lock = lock_environment(root)?;
         install_output_naming(root)?;
+        // Required: replaces the website check that `--enable-cors-header` below switches off.
+        // `supervise` probes it before the backend counts as running.
+        install_adapter(
+            root,
+            "deas_origin_guard.py",
+            include_bytes!("origin_guard.py"),
+        )?;
         install_adapter(
             root,
             "deas_image_prompting.py",
@@ -1062,7 +1069,8 @@ impl Lifecycle {
             "--port",
             &port.to_string(),
             "--disable-auto-launch",
-            // ComfyUI's default origin middleware answers the Comfy tab's cross-site iframe navigation with 403; CORS mode replaces it.
+            // ComfyUI's default origin middleware answers the Comfy tab's cross-site iframe navigation with 403; CORS mode
+            // replaces it and refuses nothing. `origin_guard.py` does the refusing instead (PLAN B-15).
             "--enable-cors-header",
             "tauri://localhost",
             // aiohttp refuses any request body above this (413) before `/upload/image` runs, and the
@@ -1569,6 +1577,28 @@ fn pressure_watchdog(inner: Arc<Mutex<Inner>>, serial: u64, port: u16) {
         }
     }
 }
+/// Whether the running backend refuses other websites: a foreign Origin (cross-site requests) and
+/// a foreign Host (DNS rebinding) must both answer 403. `Err` is a transport failure, worth a retry.
+async fn refuses_websites(client: &reqwest::Client, base: &reqwest::Url) -> Result<bool, String> {
+    use reqwest::header::{HOST, ORIGIN};
+    let url = base.join("system_stats").map_err(|e| e.to_string())?;
+    for (name, value) in [
+        (ORIGIN, "https://website.invalid"),
+        (HOST, "website.invalid"),
+    ] {
+        let reply = client
+            .get(url.clone())
+            .header(name, value)
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
+        if reply.status() != reqwest::StatusCode::FORBIDDEN {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn supervise(inner: Arc<Mutex<Inner>>, serial: u64, port: u16, timeout: Duration) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1663,7 +1693,10 @@ fn supervise(inner: Arc<Mutex<Inner>>, serial: u64, port: u16, timeout: Duration
                         .ok_or("Missing system_stats")?;
                     stage = "snapshot_validation";
                     stage_started = Instant::now();
-                    crate::parse_snapshot(&base, &nodes, &stats, None).map(|_| ())
+                    crate::parse_snapshot(&base, &nodes, &stats, None)?;
+                    stage = "origin_guard";
+                    stage_started = Instant::now();
+                    refuses_websites(&client, &base).await
                 })
                 .await
             })
@@ -1680,6 +1713,14 @@ fn supervise(inner: Arc<Mutex<Inner>>, serial: u64, port: u16, timeout: Duration
         let child = guard.child.as_ref().unwrap();
         if exited(child).unwrap_or(true) {
             fail(&mut guard, "Owned backend exited during API probe".into());
+            return;
+        }
+        if result == Ok(false) {
+            fail(
+                &mut guard,
+                "Backend stopped: it accepts requests from other websites because the DEAS request guard (custom_nodes/deas_origin_guard.py) did not load. Look for its import error in the log above"
+                    .into(),
+            );
             return;
         }
         if result.is_ok()

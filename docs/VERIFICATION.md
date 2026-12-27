@@ -1,5 +1,24 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Requests from other websites (B-15, B-16, 0.4.37 and node pack 0.5.93, 2026-12-27)
+
+Cause: `--enable-cors-header` replaces ComfyUI's origin check and refuses nothing. `origin_guard.py` (installed as `custom_nodes/deas_origin_guard.py`) now runs before every other middleware; `backend.rs::refuses_websites` asks the started backend once with a foreign Origin and once with a foreign Host, and stops it unless both answer 403.
+
+Real CPU backend (ComfyUI `42fcf290`, node pack working tree), DEAS's flags, before and after:
+
+| Request | Before | After |
+| --- | --- | --- |
+| Foreign page: `/prompt`, `/history`, `/interrupt`, `/upload/image`, `/userdata`, `/ws` | accepted | 403 |
+| Foreign Host (DNS rebinding) | 200 | 403 |
+| Foreign page: Forge models, Forge people (sent an input picture to a chosen server), monitor off, chunk upload | accepted | 403, nothing sent |
+| LTX Director: `check_file` and `get_audio` outside the input folder | found, read, wrote a WAV beside the source | not found |
+
+Still answered: the Comfy tab's page in a frame, `/view` media, the tab's own requests and WebSocket, the preflight and request of Movie Maker's clip check from the app window, and DEAS's native calls. The node pack alone (without the DEAS guard) refuses the same foreign requests on its own routes, and answers a page opened by DNS name.
+
+- Rust: 2,894 passed serially, Clippy clean. A backend without the Origin check or without the Host check ends in *failed*. The guard's rules run in `origin_guard_tests.py`.
+- Node pack: 561 in the CI suite and 71 canvas tests passed, portability gate clean; the Forge and LLM suites passed with the pack pinned.
+- **Not checked:** the Comfy tab in the real app on Linux (WebKitGTK) and Windows (WebView2); the headers were reproduced, not recorded from those engines.
+
 ## Release 0.4.36 (published)
 
 GitHub release `v0.4.36` (Latest), source commit `48f64f3c0918958fbf3ab8ee62cfa3d95ad6ef2b`, built locally from a clean worktree with `npm ci`, unsigned, without hosted CI. Glibc floor 2.39. The published files were downloaded again and match `SHA256SUMS`.

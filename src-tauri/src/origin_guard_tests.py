@@ -1,0 +1,68 @@
+"""Offline rules of origin_guard.py. aiohttp and ComfyUI's server module are stubbed."""
+import asyncio
+import sys
+import types
+
+
+class Response:
+    def __init__(self, status=200, headers=None):
+        self.status, self.headers = status, headers or {}
+
+
+existing = object()
+app = types.SimpleNamespace(middlewares=[existing])
+sys.modules["aiohttp"] = types.SimpleNamespace(web=types.SimpleNamespace(middleware=lambda f: f, Response=Response))
+sys.modules["server"] = types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=types.SimpleNamespace(app=app)))
+scope = {}
+exec(compile(sys.argv[1], "origin_guard.py", "exec"), scope)
+guard, refusal = scope["deas_origin_guard"], scope["refusal"]
+assert app.middlewares == [guard, existing], "the guard must run before every other middleware"
+
+HOST = "127.0.0.1:41234"
+WRITES = ["/prompt", "/api/prompt", "/history", "/interrupt", "/upload/image", "/userdata/workflows%2Fx.json", "/dasiwa/h3/forge/people"]
+
+
+def why(method, path, **headers):
+    return refusal(method, path, {"Host": HOST, **{k.replace("_", "-"): v for k, v in headers.items()}})
+
+
+for path in WRITES:
+    assert why("POST", path) is None  # DEAS native code and curl
+    for origin in (f"http://{HOST}", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"):
+        assert why("POST", path, Origin=origin) is None, origin
+    for origin in ("https://evil.example", "null", "", "http://127.0.0.1:3000", f"https://{HOST}", "http://tauri.localhost.evil.example"):
+        assert why("POST", path, Origin=origin) == "origin", origin
+    for site in ("cross-site", "same-site"):
+        assert why("POST", path, Sec_Fetch_Site=site) == "site"
+    assert why("POST", path, Sec_Fetch_Site="same-origin") is None
+# WebSocket upgrades are GETs with an Origin.
+assert why("GET", "/ws", Origin="https://evil.example") == "origin"
+assert why("GET", "/ws", Origin=f"http://{HOST}") is None
+# The window's own reads: the Comfy tab's page and finished media, nothing else.
+for path in ("/", "/view", "/api/view"):
+    assert why("GET", path, Sec_Fetch_Site="cross-site") is None
+    assert why("POST", path, Sec_Fetch_Site="cross-site") == "site"
+    assert why("GET", path, Origin="https://evil.example") == "origin"
+for path in ("/history", "/object_info", "/view/", "/viewer", "/dasiwa_ltx_director_get_audio"):
+    assert why("GET", path, Sec_Fetch_Site="cross-site") == "site"
+# DNS rebinding: a foreign name in Host is refused even when the page calls it same-origin.
+for host in ("evil.example:41234", "evil.example", "127.0.0.1.evil.example", "192.0.2.2:41234", "", "[bad"):
+    assert refusal("GET", "/", {"Host": host, "Sec-Fetch-Site": "same-origin"}) == "host", host
+for host in ("localhost:41234", "LOCALHOST", "[::1]:41234", "127.0.0.1"):
+    assert refusal("GET", "/", {"Host": host}) is None, host
+
+calls = []
+
+
+async def handler(request):
+    calls.append(request.path)
+    return Response()
+
+
+def ask(method, path, headers):
+    return asyncio.run(guard(types.SimpleNamespace(method=method, path=path, headers=headers), handler))
+
+
+refused = ask("POST", "/prompt", {"Host": HOST, "Origin": "https://evil.example"})
+assert (refused.status, calls) == (403, [])
+assert ask("POST", "/prompt", {"Host": HOST}).status == 200 and calls == ["/prompt"]

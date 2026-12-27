@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.37 (unreleased)
+
+- **Security: other websites can no longer send commands to the DEAS backend.** ComfyUI runs only on your PC, but a page open in your browser could reach it when it found the port, which changes at every start: queue or stop jobs, overwrite input files, write workflows, and through the DaSiWa nodes send a picture from the input folder to a foreign server. Now only DEAS and ComfyUI's own page are accepted, and the backend does not start when this protection is missing. Restart the backend once. The DaSiWa node pack 0.5.93 closes the same gaps on its side: **Backend → Upgrade**.
+
 ## 0.4.36
 
 - **Changed: Movie Maker leads you step by step.** You choose what you want to make (a film from an idea, a music video, a film from your pictures), a checklist shows what is there and what is missing, only one step is open at a time, and one button at the bottom always does the next thing. All settings are still there, under **Customise** and in each scene. Saved films open as before. See [Dark Wizards → Movie Maker](DARK-WIZARDS.md#movie-maker).

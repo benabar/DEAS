@@ -1,5 +1,9 @@
 # News
 
+## 0.4.37 (unreleased)
+
+- **Security fix, please update.** A website open in your browser could send commands to the DEAS backend, for example start jobs or overwrite input files. Now only DEAS itself is accepted. Restart the backend once and update the node pack with **Backend → Upgrade**.
+
 ## 0.4.36
 
 - **Movie Maker is much simpler.** Choose what you want: a film from an idea, a music video, or a film from your pictures. A checklist shows what is missing, and one button always does the next thing, if you like all the way to the finished film. Everything can still be changed.

@@ -1,0 +1,51 @@
+"""DEAS-owned request guard for the owned ComfyUI backend.
+
+DEAS starts ComfyUI with ``--enable-cors-header`` so that the Comfy tab can load it in a frame.
+That flag replaces ComfyUI's own check against other websites, so any page open in a browser
+could queue jobs, overwrite inputs or write workflows here. This middleware is that check for the
+owned backend: it is loopback-only, so the Host must be loopback too (DNS rebinding).
+``backend.rs`` probes it after every start and stops the backend when it does not refuse.
+"""
+import logging
+from urllib.parse import urlsplit
+
+from aiohttp import web
+from server import PromptServer
+
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+APP_ORIGINS = {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
+# What the DEAS window itself loads across origins without an Origin header: the Comfy tab's page
+# and finished media. Both only read; a foreign page cannot read the answer.
+APP_READS = {"/", "/view", "/api/view"}
+
+
+def refusal(method, path, headers):
+    """Why the request is refused, or None. Programs (DEAS itself, curl) send no browser headers."""
+    host = headers.get("Host", "")
+    try:
+        if urlsplit("//" + host).hostname not in LOOPBACK:
+            return "host"
+    except ValueError:
+        return "host"
+    origin = headers.get("Origin")
+    if origin is not None:
+        return None if origin in APP_ORIGINS or origin.lower() == f"http://{host}".lower() else "origin"
+    if headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") and not (method in ("GET", "HEAD") and path in APP_READS):
+        return "site"
+    return None
+
+
+@web.middleware
+async def deas_origin_guard(request, handler):
+    reason = refusal(request.method, request.path, request.headers)
+    if reason:
+        logging.warning("DEAS refused a request from another website (%s) to %s", reason, request.path)
+        return web.Response(status=403, headers={"X-DEAS-Origin-Guard": reason})
+    return await handler(request)
+
+
+# First in the list = outermost: nothing, not even a CORS preflight answer, runs before it.
+PromptServer.instance.app.middlewares.insert(0, deas_origin_guard)
+
+NODE_CLASS_MAPPINGS = {}
+NODE_DISPLAY_NAME_MAPPINGS = {}
