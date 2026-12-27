@@ -607,6 +607,23 @@ test('H3 disabled mixing preserves the existing frame and no picker preview adop
  expect(runWorkbenchJob).not.toHaveBeenCalled();expect(uploadInput).not.toHaveBeenCalled();
 });
 
+test('a checkpoint kept in switched-off Continuity does not hold back references; switched on again it does',async()=>{
+ localStorage.setItem('deas.pref.studio.run.continuity',JSON.stringify({enabled:false,session:'deas-kept',outputMode:'full',source:{clipId:'pinned-clip',endpoint:evidence.baseUrl,frames:124,modeFamily:'fl2va'},steps:[{id:'a',seconds:5,action:'she turns'}]}));
+ await roleVideoFixture('minimax-h3');
+ assignRole('ref.png','reference');
+ expect(document.querySelectorAll('[data-ref="ref.png"]')).toHaveLength(1);
+ expect(document.body.textContent).not.toContain('This Continuity chain continues in');
+ closeRoles();
+ fireEvent.click(document.querySelector('[data-continuity-open]')!);
+ const run=()=>document.querySelector<HTMLButtonElement>('[data-cont-run]')!;
+ expect(run().disabled).toBe(true);
+ fireEvent.click(document.querySelector('[data-cont-enabled]')!);
+ await waitFor(()=>expect(run().disabled).toBe(false));
+ fireEvent.click(run());
+ await waitFor(()=>expect(document.body.textContent).toContain('This Continuity chain continues in T2VA. This change would run REF2VA instead'));
+ expect(runWorkbenchJob).not.toHaveBeenCalled();expect(uploadInput).not.toHaveBeenCalled();
+});
+
 test('all Video roles survive exact-model draft round trips and current prompts carry over',async()=>{
  await roleVideoFixture('ltx-2',true);assignRole('first.png','first');assignRole('source.mp4','source','video');closeRoles();
  fireEvent.change(screen.getByLabelText('Prompt'),{target:{value:'edited prompt'}});

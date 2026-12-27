@@ -1380,6 +1380,8 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
   const cont=next?{...next,continuity:{...next.continuity}}:null;
   if(cont&&!continuityReferences)delete cont.continuity.useReferences;
   if(step&&cont?.index!==step.index){setError(t('studio.run.cont.stale'));return;}
+  // Inputs may have changed while Continuity was off; the backend would refuse the other family only after the upload.
+  if(step&&continuityH3&&cont?.continuity.sourceId&&chainFamily&&chainFamily!==prospectiveFamily(videoRoleState())){setError(blockMessage('studio.run.video.roles.continuity'));movie.stopRunAll(moviePlan?.n);return;}
   if(step)preparingStep.current=moviePlan?'movie':'user';
   const ticket=beginRun();
   let admitted=false;
@@ -1851,7 +1853,8 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
  // recorded it — picking a source reads it from the session listing, a finished step pins it with its clip — the guard
  // compares the family the controls would produce with the chain's real family instead of guessing from the pipeline
  // (issue #87). Plans saved before the family was recorded keep the older reference/pipeline proxy.
- const continuityChain=continuityH3&&!!(plan.source||plan.steps.some(s=>s.clipId));
+ // Switched off, the plan is only kept: an ordinary run may use any inputs. `runVideo` checks the family again for a step.
+ const continuityChain=continuityH3&&continuityOn&&!!(plan.source||plan.steps.some(s=>s.clipId));
  const chainFamily:ModeFamily|undefined=chainModeFamily(plan);
  const prospectiveFamily=(state:{references:number}):ModeFamily=>state.references>0||pipeline==='ref2v'||pipeline==='v2v'?'ref2va':'fl2va';
  const videoModeBlocked=(changes:Partial<ReturnType<typeof videoRoleState>>)=>{
