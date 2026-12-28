@@ -2410,6 +2410,49 @@ fn h3_regenerate_prepare_nodes(intent: &Value) -> Value {
     all
 }
 
+/// Run the stock preparation and confirmation path against loopback and capture
+/// the actual JSON POST received at the backend boundary.
+pub(crate) async fn capture_h3_prompt_post(intent: Value) -> Value {
+    use tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
+
+    let _gate = crate::resources::fence_test_gate();
+    let info = h3_regenerate_prepare_nodes(&intent);
+    let (sent, mut received) = unbounded_channel();
+    let (base, task) = server(move |path, body| match path.as_str() {
+        "GET /comfy/object_info HTTP/1.1" => (200, info.to_string()),
+        "POST /comfy/prompt HTTP/1.1" => {
+            sent.send(body).unwrap();
+            (
+                200,
+                json!({"prompt_id":PROMPT_ID,"number":0,"node_errors":{}}).to_string(),
+            )
+        }
+        _ => panic!("unexpected fixture request: {path}"),
+    })
+    .await;
+    let jobs = Jobs::default();
+    let plan = jobs.prepare(base, intent).await.expect("prepare H3 take");
+    let id = plan["id"].as_str().unwrap().to_owned();
+    assert!(matches!(received.try_recv(), Err(TryRecvError::Empty)));
+    assert!(jobs
+        .submit(id.clone(), false)
+        .await
+        .unwrap_err()
+        .contains("confirmation"));
+    assert!(matches!(received.try_recv(), Err(TryRecvError::Empty)));
+    let job = jobs.submit(id.clone(), true).await.expect("submit H3 take");
+    assert_eq!(job["promptId"], PROMPT_ID);
+    let captured = received.try_recv().expect("received the authorized POST");
+    assert_eq!(captured["prompt"], plan["graph"], "native prepared graph");
+    assert!(jobs.submit(id, true).await.is_err(), "a plan is single-use");
+    assert!(
+        matches!(received.try_recv(), Err(TryRecvError::Empty)),
+        "only one authorized POST"
+    );
+    task.abort();
+    captured
+}
+
 #[tokio::test]
 async fn h3_stream_prepare_requires_its_actual_lazy_saver_not_the_rgb_gate() {
     let mut intent = crate::jobs_video::tests::h3();

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Movie Maker · H3 preview</title>
+  <link rel="stylesheet" href="./preview.css">
+</head>
+<body>
+  <header class="masthead">
+    <div><p class="eyebrow">DEAS / MINIMAX H3</p><h1>Movie Maker</h1></div>
+    <div class="actions"><button id="save">Save project</button><button id="reopen">Reopen saved project</button></div>
+  </header>
+  <main>
+    <aside aria-label="Project library">
+      <section><h2>Characters</h2><div class="tiles" id="characters"></div></section>
+      <section><h2>Locations</h2><div class="tiles" id="places"></div></section>
+      <section><h2>Scenes</h2><nav id="scenes" aria-label="Scenes"></nav></section>
+    </aside>
+    <div class="workspace">
+      <section class="board" aria-labelledby="scene-title">
+        <p id="duration" class="eyebrow"></p>
+        <h2 id="scene-title"></h2>
+        <p id="story"></p>
+        <div class="shots" id="shots"></div>
+        <details><summary>Simulation cases</summary><div id="simulations" class="actions"></div></details>
+        <p id="status" role="status" aria-live="polite"></p>
+      </section>
+      <section class="board" aria-labelledby="model-title">
+        <div class="toolbar">
+          <div><p class="eyebrow">OFFLINE FIXTURE</p><h2 id="model-title">Director inputs</h2></div>
+          <div class="actions"><button id="approve" class="primary">Approve inputs</button><button id="capture">Capture mock request</button></div>
+        </div>
+        <div class="payload">
+          <div><h3>REF2VA prompt</h3><pre id="prompt" tabindex="0"></pre></div>
+          <div><h3>Ordered references</h3><ul id="references"></ul></div>
+        </div>
+        <details id="capture-details" hidden><summary>Captured request fields</summary><pre id="captured" tabindex="0"></pre></details>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="./preview.ts"></script>
+</body>
+</html>
