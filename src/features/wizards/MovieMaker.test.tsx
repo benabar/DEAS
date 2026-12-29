@@ -28,6 +28,8 @@ const openCard = (kind: 'music' | 'film') => fireEvent.click(q(`[data-movie-${ki
 const stateOf = (id: string) => document.querySelector(`[data-movie-scene-card="${id}"] [data-movie-scene-state]`)!.textContent;
 
 beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   localStorage.clear(); localStorage.setItem('deas.locale.v1', 'en'); stored = {}; picks = []; checkReply = []; reviewIssues = [];
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     const a = args as Record<string, any>;
@@ -114,8 +116,6 @@ it('scene inputs come from Generate\'s own media panel and role bar, limited by 
   const previous = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_media_list' ? { path: '/in', parent: '/', entries, truncated: false }
     : command === 'native_media_thumbnail' ? (args as any).path : previous(command, args));
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   render(<I18nProvider><MovieMaker mediaRoots={{ input: '/in', output: '/out' }}/></I18nProvider>);
   fireEvent.click(q('[data-movie-scene-add]'));
   fireEvent.click(inScene('seg-1', '[data-movie-scene-inputs-open]'));
@@ -886,8 +886,6 @@ it('reference mode: the music goes to H3 as each cut shot\'s slice of the track 
 });
 
 it('the low-effort path: throw media in, have pictures described, and the suggested plan places them on the scene cards', async () => {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['x'], { type: 'image/png' }))));
   const entries = [{ name: 'anna.png', path: '/in/anna.png', kind: 'file', media: 'image', symlink: false, size: 1, modified: 2 }];
   const described: Record<string, any>[] = [];
@@ -1898,8 +1896,6 @@ it('Generate Stop after a reconciled intermediate chain shot keeps that clip and
 });
 
 it('media added through the overlay show inside it at once, and media and scenes can be put in another order', async () => {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   const entries = ['anna.png', 'ben.png'].map((name, k) => ({ name, path: `/in/${name}`, kind: 'file', media: 'image', symlink: false, size: 1, modified: 2 + k }));
   const previous = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, args) => {
