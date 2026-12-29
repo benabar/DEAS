@@ -3,8 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { MovieMaker } from './MovieMaker';
-import { addMedia, addScene, completeItem, newMovie, setBrief, setMix, setMusicFile, setSceneInputs } from '../../lib/movieManifest';
+import { addMedia, addScene, completeItem, newMovie, reviseItem, setBrief, setMix, setMusicFile, setSceneInputs } from '../../lib/movieManifest';
 import { setMusicOn, setMusicPrompt } from '../../lib/movieMusic';
+import { forgedPatch } from '../../lib/movieForge';
+import { boundContext } from '../../lib/movieSegments';
 import { applyPlan } from '../../lib/movieStory';
 import * as assembleRun from '../../lib/movieAssembleRun';
 import { revealTarget } from '../../lib/search';
@@ -3394,4 +3396,49 @@ it('creates an isolated film and saves permanent ownership for explicitly select
   } finally {
     Reflect.deleteProperty(window, '__DEAS_ISOLATED_TEST__');
   }
+});
+
+
+it('Movie Maker textarea corrects a native bound prompt locally, then prepares exactly that prompt without Forge', async () => {
+  const film = { ...addScene(newMovie('manual-director', 'Villa'), 6), cast: [{ id: 'elena', name: 'Elena' }],
+    media: [
+      { path: '/in/elena.png', media: 'image' as const, characterId: 'elena' },
+      { path: '/in/elena.wav', media: 'audio' as const, characterId: 'elena', sourceDuration: 5 },
+    ] };
+  let movie = reviseItem(film, 'seg-1', { text: 'Elena smiles.', activeCast: ['elena'], dialogue: [{ characterId: 'elena', speaker: 'Elena', line: 'Welcome.', language: 'English' }] });
+  movie = setSceneInputs(movie, 'seg-1', { refs: film.media.map(file => ({ path: file.path, media: file.media, mediaMode: 'video', second: 0, strength: 1,
+    ...(file.media === 'audio' ? { trimStart: 0, trimEnd: 5 } : {}) })) });
+  const bound = boundContext(movie, 'seg-1')!;
+  movie = reviseItem(movie, 'seg-1', forgedPatch(movie, 'seg-1', bound.take.prompt));
+  const approved = movie.items.find(item => item.id === 'seg-1')!.text;
+  localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie, dirty: false }));
+  planMock([]);
+  const onPrepare = vi.fn();
+  render(<I18nProvider><MovieMaker root="/env" endpoint="http://backend" models={[h3] as any} onPrepare={onPrepare}/></I18nProvider>);
+  await waitFor(() => expect(q('[data-movie-scene-card="seg-1"]')).toBeTruthy());
+  const textarea = () => inScene('seg-1', '[data-movie-seg-prompt]') as unknown as HTMLTextAreaElement;
+  const edited = approved.replace('Elena smiles.', 'Elena turns toward the sunrise.');
+  fireEvent.change(textarea(), { target: { value: edited } });
+  expect(textarea().value).toBe(edited);
+  fireEvent.blur(textarea());
+  expect(q('[data-movie-director-issue]')).toBeNull();
+  fireEvent.click(inScene('seg-1', '[data-movie-shot-prepare]'));
+  await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1));
+  expect(onPrepare.mock.calls[0][0].positive).toBe(edited);
+  expect(onPrepare.mock.calls[0][0].run).toBe(false);
+  expect(calls('native_forge').filter(call => call.route === 'h3')).toHaveLength(0);
+  const updatedDialogue = edited.replace('Welcome.</d>', 'Welcome to the villa.</d>');
+  fireEvent.change(textarea(), { target: { value: updatedDialogue } });
+  // A direct Prepare, even without blur, validates the pending manual edit.
+  fireEvent.click(inScene('seg-1', '[data-movie-shot-prepare]'));
+  await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(2));
+  expect(onPrepare.mock.calls[1][0].positive).toBe(updatedDialogue);
+  const invalid = updatedDialogue.replace('<Subject 1> (S1)', '<Subject 2> (S1)');
+  fireEvent.change(textarea(), { target: { value: invalid } });
+  fireEvent.blur(textarea());
+  expect(textarea().value).toBe(invalid);
+  expect(q('[data-movie-director-issue]')).toBeTruthy();
+  fireEvent.click(inScene('seg-1', '[data-movie-shot-prepare]'));
+  expect(onPrepare).toHaveBeenCalledTimes(2);
+  expect(calls('native_forge').filter(call => call.route === 'h3')).toHaveLength(0);
 });

@@ -260,7 +260,7 @@ export function boundContext(m: MovieManifest, id: string): BoundTake | undefine
 
 export function approvedBoundPrompt(scene: MovieItem, bound: BoundTake): MovieDirectorTake {
   if (!scene.forged || scene.forgedFrom !== directorSeal(bound.basis, scene.text)) {
-    throw new Error(scene.directorIssue || 'Prompt Forge must validate this scene with its current bindings before Studio can prepare it.');
+    throw new Error(scene.directorIssue || 'Validate this scene with its current identity and media bindings before Studio can prepare it.');
   }
   validateBoundPrompt(scene.text, bound.take, bound.seconds);
   return { ...bound.take, prompt: scene.text };

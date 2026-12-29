@@ -45,8 +45,8 @@ export function v4ForgeText(index: number, version = '') {
     const picture = scene.images.includes(id) ? `<Picture ${scene.images.indexOf(id) + 1}> and ` : '';
     return `${projectSubject(id)} is ${person(id).name}, with the appearance in ${picture}<RefMod ${i + 1}>.`;
   });
-  definitions.push(`<Picture ${scene.images.length}> guides the setting.`);
-  scene.voices.forEach((id, n) => definitions.push(`<Audio ${n + 1}> lends its timbre to ${projectSubject(id)} (S${n + 1}).`));
+  definitions.push(`<Subject ${v4Cast.length + 1}> is the setting shown in <Picture ${scene.images.length}>.`);
+  scene.voices.forEach((id, n) => definitions.push(`<Audio ${n + 1}> lends its timbre to ${projectSubject(id)}.`));
   const speech = scene.dialogue.map((line, n) =>
     `${projectSubject(line.characterId)} (S${n + 1}) says in their own voice: <d>[French] ${line.line}</d>`).join(' ');
   return [

@@ -36,7 +36,7 @@ import { MovieLoras } from './MovieLoras';
 import { SceneDials, dialSummary } from './SceneDials';
 import { modelFolders } from '../../lib/analysis';
 import { MovieSong } from './MovieSong';
-import { forgeCanvas, forgedPatch, needsForge, sceneForgeJob, type SceneForgeSettings } from '../../lib/movieForge';
+import { checkManualScenePrompt, editScenePrompt, forgeCanvas, forgedPatch, needsForge, sceneForgeJob, type SceneForgeSettings } from '../../lib/movieForge';
 import { AssemblyError, assemblyPlan, assembleMovie, recordFilm } from '../../lib/movieAssemble';
 import { realAssembleDeps, stopAssemblyJob } from '../../lib/movieAssembleRun';
 import { advanceItemEpochs, canApplyMusicGeneration, canApplySceneStep, canCompleteFilm, canCompleteMix, captureFilmSubmission, captureMixSubmission, captureMusicSubmission, captureSceneSubmission, needsStitch, nextMovieStep, pendingTargetShot, recordCompletedChainShot, shouldRestitchAfterShot, type PendingGeneration, type SceneInputContext, type ShotOrigin, type SubmittedFilm, type SubmittedMix } from '../../lib/movieRun';
@@ -873,7 +873,12 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       try { await refreshDirectorInputs(draft); } catch (e) { setError(directorProblem(e)); return; }
       if (draftRef.current !== draft) return;
     }
-    const chain = chainLen(id) > 1, ids = toForge(id, chain);
+    const chain = chainLen(id) > 1;
+    const manualIds = chain ? chainOf(movieRef.current, id)?.chain.ids ?? [id] : [id];
+    const current = movieRef.current;
+    const checked = manualIds.reduce((m, key) => checkManualScenePrompt(m, key), current);
+    if (checked !== current) updateMovie(checked, true);
+    const ids = toForge(id, chain);
     if (ids.length) { if (forging || isGenBusy()) return; setError(''); setNote(''); if (!await forgeFirst(ids)) return; }
     if (chain) makeChain(id, run); else makeShot(id, run);
   };
@@ -1159,7 +1164,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const id = window.setTimeout(() => void store(), 1500);
     return () => window.clearTimeout(id);
   }, [movie, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = async () => { setError(''); setNote(''); if (await store()) setNote(t('wizards.movie.saved')); };
+  const save = async () => { setError(''); setNote(''); const cur = movieRef.current, checked = cur.items.reduce((m, item) => checkManualScenePrompt(m, item.id), cur); if (checked !== cur) updateMovie(checked, true); if (await store()) setNote(t('wizards.movie.saved')); };
   /** A plan being written or waiting to be applied is work too: New and Open drop it with the movie. */
   const planOpen = () => !!jobRef.current || !!check?.plan || !!guide;
   /** Before another movie takes this one's place: it is saved first; asked is only when something would really be lost. */
@@ -1816,7 +1821,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
             <p className="forge-note">{t(words ? 'wizards.movie.song.sceneWords' : words === '' ? 'wizards.movie.song.sceneQuiet' : 'wizards.movie.song.sceneUnknown', { from: (span?.from ?? 0).toFixed(1), to: (span?.to ?? 0).toFixed(1), words: words ?? '' })}</p>
             <label className="forge-note movie-check"><input type="checkbox" data-movie-scene-sings checked={singsIn(movie, g)} disabled={!!g.locked || words === ''} onChange={e => change(m => reviseItem(m, g.id, { sings: e.target.checked ? undefined : false }))}/> {t('wizards.movie.song.sings')}</label>
           </div>; })()}
-          {(!g.scripted || !g.scriptShots) && <textarea aria-label={t('wizards.movie.plan.segPrompt')} data-movie-seg-prompt rows={3} maxLength={promptLimit().maxChars} disabled={!!g.locked} value={g.text} placeholder={t('wizards.movie.scene.promptPlaceholder')} onChange={e => change(m => editItem(m, g.id, e.target.value))}/>}
+          {(!g.scripted || !g.scriptShots) && <textarea aria-label={t('wizards.movie.plan.segPrompt')} data-movie-seg-prompt rows={3} maxLength={promptLimit().maxChars} disabled={!!g.locked} value={g.text} placeholder={t('wizards.movie.scene.promptPlaceholder')} onChange={e => change(m => editScenePrompt(m, g.id, e.target.value))} onBlur={() => { const cur = movieRef.current, checked = checkManualScenePrompt(cur, g.id); if (checked !== cur) change(() => checked); }}/>}
           {!familyOf(g) && <MovieDialogueEditor key={g.id} movie={movie} scene={g} onChange={change}/>}
           {(g.scripted || boundDirector(movie, g)) && videoModel && (() => {
             const found = chainOf(movie, g.id);
@@ -1833,7 +1838,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           })()}
 
           {g.directorIssue && <p role="alert" className="forge-note" data-movie-director-issue>{g.directorIssue}</p>}
-          {g.forged && <p className="forge-note" data-movie-scene-forged>{t('wizards.movie.forge.forged', { model: familyData(familyOf(g) ?? PLAN_FAMILY)?.name ?? '' })}</p>}
+          {g.forged && (!boundDirector(movie, g) || boundReady(movie, g)) && <p className="forge-note" data-movie-scene-forged>{boundDirector(movie, g) ? t('wizards.movie.identity.finalPrompt') : t('wizards.movie.forge.forged', { model: familyData(familyOf(g) ?? PLAN_FAMILY)?.name ?? '' })}</p>}
           <div className="wizards-row movie-button-group">
             <button type="button" className="action-button" data-movie-scene-forge disabled={protectsScene(g) || !!rewriting || !!forgeBlocked || !g.text.trim()} title={forgeBlocked || t(familyOf(g) ? 'wizards.movie.forge.oneHintLtx' : 'wizards.movie.forge.oneHint')} onClick={() => void forgeOne(g.id)}>{t(rewriting === g.id ? 'wizards.movie.plan.busy' : 'wizards.movie.forge.one')}</button>
             <button type="button" className="forge-ghost" data-movie-scene-rewrite disabled={protectsScene(g) || !!rewriting || !llmModel || !native || !root} title={!llmModel ? t('wizards.movie.plan.noModel') : t('wizards.movie.scene.rewriteHint')} onClick={() => void rewriteScene(g.id)}>{t(rewriting === g.id ? 'wizards.movie.plan.busy' : 'wizards.movie.scene.rewrite')}</button>
@@ -1974,7 +1979,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       </div>
     </MoviePanel>}
       {inputsOpen && (() => { const g = segments.find(i => i.id === inputsOpen); return g ? <SceneInputs family={familyOf(g) ? 'ltx-2' : 'minimax-h3'} title={g.title || t('wizards.movie.scene.untitled', { n: String(segments.indexOf(g) + 1) })} inputs={g.inputs} seconds={g.seconds ?? 5} roots={mediaRoots} endpoint={endpoint} root={root} toSrc={convertFileSrc}
-        onChange={inputs => change(m => setSceneInputs(m, g.id, inputs))} onInsert={tag => change(m => editItem(m, g.id, `${m.items.find(i => i.id === g.id)?.text.trimEnd() ?? ''} ${tag}`.trim()))} library={refmodLibrary} refmodCreate={refmodBackend} onClose={() => setInputsOpen('')}/> : null; })()}
+        onChange={inputs => change(m => setSceneInputs(m, g.id, inputs))} onInsert={tag => change(m => checkManualScenePrompt(editScenePrompt(m, g.id, `${m.items.find(i => i.id === g.id)?.text.trimEnd() ?? ''} ${tag}`.trim()), g.id))} library={refmodLibrary} refmodCreate={refmodBackend} onClose={() => setInputsOpen('')}/> : null; })()}
       {dialsOpen && (() => {
         const shared = { endpoint, installed: (models ?? []).filter(x => x.category === 'loras').map(x => x.name), modelsDir: folders.models, onClose: () => setDialsOpen('') };
         if (dialsOpen === 'movie') return <SceneDials {...shared} title={t('wizards.movie.dials.movieTitle')} value={movie.render?.dials ?? []} steps={movieSampling?.steps ?? 30} onChange={rows => change(m => setMovieDials(m, rows))}/>;

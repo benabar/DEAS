@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { directorInputs, movieDirectorTake, validateBoundPrompt } from '../src/lib/movieDirector.ts';
+import { directorBindings, directorInputs, movieDirectorTake, prepareBoundPrompt, validateBoundPrompt } from '../src/lib/movieDirector.ts';
 import type { WizardVideoRef } from '../src/lib/wizards.ts';
 import { addScene, lockMovieLine, manifestProblem, newMovie, reviseItem, type MovieManifest, setMovieRefmods, setSceneInputs } from '../src/lib/movieManifest.ts';
 import { chainHandoff, chainOf } from '../src/lib/movieChainRun.ts';
@@ -43,8 +43,10 @@ test('compiled raccord steps preserve physical lanes and renumber S1/S2 by first
   const [first, second] = result.handoff.directorTakes!;
   assert.deepEqual(first?.media, second?.media);
   assert.deepEqual(first?.refmods, second?.refmods);
-  assert.match(first!.prompt, /<Audio 1> lends its timbre to <Subject 1> \(S1\)/);
-  assert.match(second!.prompt, /<Audio 1> lends its timbre to <Subject 1> \(S2\)/);
+  assert.match(first!.prompt, /<Audio 1> lends its timbre to <Subject 1>\./);
+  assert.match(second!.prompt, /<Audio 1> lends its timbre to <Subject 1>\./);
+  assert.match(first!.prompt, /<Subject 1> \(S1\).*<d>/);
+  assert.match(second!.prompt, /<Subject 1> \(S2\).*<d>/);
   assert.match(second!.prompt, /<Picture 1> and <RefMod 1>/);
   assert.match(second!.prompt, /<d>\[French\] Oui\.<\/d>.*<d>\[French\] On y va \?<\/d>/);
 });
@@ -59,8 +61,10 @@ test('changing reference order renumbers the lanes without changing identity or 
   assert.deepEqual(take.media.map(({ path, slot }) => [path, slot]), [
     ['/fixture/theo.wav', 0], ['/fixture/mara.wav', 1], ['/fixture/theo.png', 0], ['/fixture/mara.png', 1],
   ]);
-  assert.match(take.prompt, /<Audio 2> lends its timbre to <Subject 1> \(S1\)/);
-  assert.match(take.prompt, /<Audio 1> lends its timbre to <Subject 2> \(S2\)/);
+  assert.match(take.prompt, /<Audio 2> lends its timbre to <Subject 1>\./);
+  assert.match(take.prompt, /<Audio 1> lends its timbre to <Subject 2>\./);
+  assert.match(take.prompt, /<Subject 1> \(S1\).*<d>/);
+  assert.match(take.prompt, /<Subject 2> \(S2\).*<d>/);
 });
 
 test('plan replacement neither rewrites locked lines nor places extra media in an authored scene', () => {
@@ -349,4 +353,178 @@ test('different plan choices control speech, shared seams and invalidation indep
   assert.match(first.take.prompt, /<Subject 1> \(S1\).*<d>/);
   assert.match(second.take.prompt, /<Subject 2> \(S1\).*<d>/);
   assert.deepEqual(second.take.refmods.map(mod => mod.name), ['identity-a', 'identity-b']);
+});
+
+
+test('Forge authors the H3 body while deterministic definitions bind each local lane', () => {
+  const film = plannedV4(), scene = film.items.find(i => i.id === 'seg-8')!;
+  const bound = boundContext(film, scene.id)!;
+  const canonical = bound.take.prompt.split('\n\nsummary:')[0];
+  const native = v4ForgeText(7).replace(/^subject_definitions:[\s\S]*?(?=^summary:)/m,
+    'subject_definitions:\nBeryl has the sunglasses and Aster looks on. The pool is visible.\n\n')
+    .replace('detailed_description:\n', 'detailed_description:\nGlossy tropical sunshine, crisp shadows.\n\n')
+    .replace('<Subject 2> (S1) says in their own voice:', '<Subject 2>, grinning (S1), asks brightly, drawing her delivery from <Audio 1>:')
+    .replace('</d>', '</d> <Subject 2> closes her lips. Other visible characters listen silently with closed lips.')
+    .replace('Keep the referenced character identities and setting.', 'Keep the referenced character identities and setting; <Subject 2> (S1) has a bright delivery.');
+  const prepared = prepareBoundPrompt(native, bound.take, bound.seconds);
+  assert.equal(prepared.slice(prepared.indexOf('summary:')), native.slice(native.indexOf('summary:')));
+  assert.equal(prepared.split('\n\nsummary:')[0], canonical);
+  assert.match(prepared, /<Audio 1> lends its timbre to <Subject 2>\./);
+  assert.doesNotMatch(canonical, /\bS\d+\b/);
+  assert.match(canonical, /<Subject 4> is the setting shown in <Picture 3>/);
+  assert.doesNotThrow(() => validateBoundPrompt(prepared, bound.take, bound.seconds));
+  assert.equal(prepareBoundPrompt(prepared, bound.take, bound.seconds), prepared);
+  assert.deepEqual(directorBindings(bound.take).find(row => row.alias === '<Audio 1>'), {
+    alias: '<Audio 1>', subject: '<Subject 2>', identity: 'Beryl', role: 'voice',
+  });
+  assert.deepEqual(directorBindings(bound.take).find(row => row.alias === '<Picture 3>'), {
+    alias: '<Picture 3>', subject: '<Subject 4>', role: 'setting',
+  });
+  const approved = reviseItem(film, scene.id, { text: prepared, draft: scene.text, forged: true, forgedFrom: directorSeal(bound.basis, prepared) });
+  const handoff = shotHandoff(approved, scene.id, model, false, path => path);
+  assert.ok('handoff' in handoff, JSON.stringify(handoff));
+  assert.equal(handoff.handoff.positive, prepared);
+  assert.equal(handoff.handoff.directorTakes![0]!.prompt, prepared);
+});
+
+test('reject explicit contradictory associations and unknown aliases even when definitions are to be replaced', () => {
+  const film = plannedV4(), bound = boundContext(film, 'seg-8')!;
+  const original = v4ForgeText(7);
+  for (const [statement, expects] of [
+    ['<Subject 1> is Beryl, elegant and composed.', /contradictory.*identity binding/],
+    ['<Subject 1> has the face from <Picture 2>.', /contradictory.*reference binding/],
+    ['<Audio 1> lends its voice to <Subject 1>.', /contradictory.*reference binding/],
+    ['<Audio 1> lends its voice to Aster.', /contradictory.*reference binding/],
+    ['<Subject 1> is <Subject 2>.', /contradictory.*identity binding/],
+    ['<RefMod 2> is the identity reference for <Subject 1>.', /contradictory.*reference binding/],
+    ['<Subject 2> uses the identity from <Picture 3>.', /contradictory.*reference binding/],
+    ['Picture 99 supplies a landscape.', /unknown or inactive Director alias/],
+    ['<Video 1> plays in the background.', /unknown or inactive Director alias/],
+    ['The sound of S99 is heard.', /unknown speech ID/],
+    ['<Subject 1> (S1) is heard.', /contradictory Subject and speech ID/],
+  ] as const) {
+    assert.throws(() => prepareBoundPrompt(original.replace('A visual comedy with tight timing.', statement), bound.take, bound.seconds), expects);
+  }
+  assert.doesNotThrow(() => prepareBoundPrompt(original.replace('A visual comedy with tight timing.',
+    '<Subject 1> and <Subject 2> stand together beside <Subject 4>, with water visible in <Picture 3>.'), bound.take, bound.seconds));
+  assert.throws(() => prepareBoundPrompt(original.replace('<Audio 1> lends its timbre to <Subject 2>', '<Audio 1> lends its timbre to <Subject 1>'), bound.take, bound.seconds), /contradictory/);
+  assert.throws(() => prepareBoundPrompt(original.replace('<Subject 2> (S1)', '<Subject 2> (S2)'), bound.take, bound.seconds), /speech ID/);
+  assert.throws(() => prepareBoundPrompt(original.replace('Réplique b numéro 8.', 'Rewritten words.'), bound.take, bound.seconds), /spoken line/);
+});
+
+
+test('dialogue delivery can cite its own audio reference but not another speaker’s', () => {
+  const film = plannedV4(), bound = boundContext(film, 'seg-2')!;
+  const original = v4ForgeText(1);
+  const native = original.replace('<Subject 1> (S1) says in their own voice:', '<Subject 1> (S1) says with delivery drawn from <Audio 1>:');
+  assert.doesNotThrow(() => prepareBoundPrompt(native, bound.take, bound.seconds));
+  assert.throws(() => prepareBoundPrompt(native.replace('delivery drawn from <Audio 1>', 'delivery drawn from <Audio 2>'), bound.take, bound.seconds), /contradictory.*voice binding/);
+});
+
+test('short incidental words are not mistaken for duplicated speech; explicit repeats still fail', () => {
+  const film = make();
+  const result = prepare(film);
+  assert.ok('handoff' in result, JSON.stringify(result));
+  const take = result.handoff.directorTakes![0]!;
+  assert.doesNotThrow(() => validateBoundPrompt(take.prompt.replace('Natural ambience', 'A written sign says oui. Natural ambience'), take, 5));
+  assert.throws(() => validateBoundPrompt(take.prompt.replace('Natural ambience', 'Théo says: "Oui." Natural ambience'), take, 5), /outside/);
+});
+
+
+test('bound picker labels are resolved from permanent tiles all the way to Studio', () => {
+  const film = plannedV4(), scene = film.items.find(i => i.id === 'seg-2')!;
+  const old = scene.inputs!.refs!;
+  const stale = setSceneInputs(film, scene.id, { ...scene.inputs, refs: old.map(ref =>
+    ref.path.endsWith('villa.png') ? { ...ref, label: 'character-3', who: [3], whoAxis: 'y', boxes: [{ n: 3, box: [0,0,1,1] }] }
+      : ref.path.endsWith('/a.png') ? { ...ref, label: 'place', who: [2], boxes: [{ n: 2, box: [0,0,1,1] }] } : ref) });
+  const bound = boundContext(stale, scene.id)!;
+  const local = directorInputs(stale, stale.items.find(i => i.id === scene.id)!);
+  const a = local.scene.inputs!.refs!.find(ref => ref.path.endsWith('/a.png'))!;
+  const villa = local.scene.inputs!.refs!.find(ref => ref.path.endsWith('villa.png'))!;
+  assert.equal(a.label, 'character-1');
+  assert.equal(villa.label, 'place');
+  for (const ref of [a, villa]) {
+    assert.equal(ref.who, undefined);
+    assert.equal(ref.boxes, undefined);
+    assert.equal(ref.whoAxis, undefined);
+  }
+  assert.match(bound.take.prompt, /<Subject 4> is the setting shown in <Picture 3>/);
+  const approvedPrompt = prepareBoundPrompt(v4ForgeText(1), bound.take, bound.seconds);
+  const approved = reviseItem(stale, scene.id, { text: approvedPrompt, draft: scene.text, forged: true, forgedFrom: directorSeal(bound.basis, approvedPrompt) });
+  const handoff = shotHandoff(approved, scene.id, model, false, path => path);
+  assert.ok('handoff' in handoff, JSON.stringify(handoff));
+  assert.deepEqual(handoff.handoff.videoRefs!.map(({ path, label, who, boxes }) => ({ path, label, who, boxes })),
+    bound.refs!.map(({ path, label, who, boxes }) => ({ path, label, who, boxes })));
+  assert.equal(handoff.handoff.positive, approvedPrompt);
+  assert.equal(stale.items.find(i => i.id === scene.id)!.inputs!.refs!.find(ref => ref.path.endsWith('villa.png'))!.label, 'character-3');
+  const conflict = { ...film, media: film.media!.map(file => file.path.endsWith('villa.png') ? { ...file, label: 'character-3' } : file) };
+  assert.throws(() => boundContext(conflict, scene.id), /permanent identity/);
+  const auto = { ...stale, media: stale.media!.map(file => file.path.endsWith('villa.png') ? { ...file, label: undefined } : file) };
+  assert.equal(boundContext(auto, scene.id)!.refs!.find(ref => ref.path.endsWith('villa.png'))!.label, 'place');
+});
+
+test('visible speakers close their lips after each exact clause, without repeated action or voice-over lips', () => {
+  const film = plannedV4(), bound = boundContext(film, 'seg-2')!;
+  const native = v4ForgeText(1).replace('</d>', '</d> After the line, <Subject 1> keeps their lips gently closed.');
+  const prepared = prepareBoundPrompt(native, bound.take, bound.seconds);
+  assert.match(prepared, /<d>\[French\] Réplique a numéro 2\.<\/d> After the line, <Subject 1> keeps their lips gently closed\./);
+  assert.match(prepared, /<d>\[French\] Réplique b numéro 2\.<\/d> <Subject 2> closes their lips and listens silently\./);
+  assert.equal(prepared.match(/closes their lips and listens silently/g)?.length, 1);
+  assert.equal(prepared.match(/other visible characters listen silently with closed lips/g)?.length, 1);
+  assert.equal(prepareBoundPrompt(prepared, bound.take, bound.seconds), prepared);
+  assert.equal(prepared.match(/<d>/g)?.length, 2);
+  assert.doesNotThrow(() => validateBoundPrompt(prepared, bound.take, bound.seconds));
+  const narration = reviseItem(film, 'seg-1', { dialogue: [{ speaker: 'Narrator', line: 'A new day begins.', voiceover: true }] });
+  const narrated = boundContext(narration, 'seg-1')!;
+  const narrationPrompt = prepareBoundPrompt(narrated.take.prompt, narrated.take, narrated.seconds);
+  assert.match(narrationPrompt, /Voice-over \(S1\).*<d>\[English\] A new day begins\.<\/d>/);
+  assert.doesNotMatch(narrationPrompt, /closes their lips/);
+});
+
+
+test('invented quoted dialogue outside native speech tags is refused, while signs and titles remain valid', () => {
+  const film = plannedV4(), bound = boundContext(film, 'seg-2')!;
+  const rename = (text: string) => text.replaceAll('Aster', 'Dr Stupalacci').replaceAll('Beryl', 'Elena');
+  const take = { ...bound.take, prompt: rename(bound.take.prompt) };
+  const native = rename(v4ForgeText(1));
+  for (const speech of ['Elena says aloud: "I am happy."', 'Dr Stupalacci whispers: “Buy it now.”',
+    '<Subject 2> answers: "New words."', 'The narrator says: "Buy it now."']) {
+    assert.throws(() => prepareBoundPrompt(native.replace('Natural ambience and action sounds.', speech), take, bound.seconds), /spoken quotation outside/);
+  }
+  for (const prop of ['A sign says: "Welcome to the resort."', 'Elena holds a brochure titled "Holiday Hotline".',
+    'The shop window displays the brand name "Elena".', 'Elena points to a billboard that says "I am happy."']) {
+    assert.doesNotThrow(() => prepareBoundPrompt(native.replace('A visual comedy with tight timing.', prop), take, bound.seconds));
+  }
+});
+
+test('one visible speaker’s closure cannot be supplied by a different named person', () => {
+  const film = plannedV4(), bound = boundContext(film, 'seg-2')!;
+  const rename = (text: string) => text.replaceAll('Aster', 'Dr Stupalacci').replaceAll('Beryl', 'Elena');
+  const take = { ...bound.take, prompt: rename(bound.take.prompt) };
+  const native = rename(v4ForgeText(1));
+  for (const other of ['Ben closes his lips.', 'Dr Stupalacci closes his lips.', 'Stupalacci keeps his lips gently closed.']) {
+    const prepared = prepareBoundPrompt(native.replace('Réplique b numéro 2.</d>', 'Réplique b numéro 2.</d> ' + other), take, bound.seconds);
+    assert.ok(prepared.includes('Réplique b numéro 2.</d> <Subject 2> closes their lips and listens silently. ' + other));
+    assert.equal(prepareBoundPrompt(prepared, take, bound.seconds), prepared);
+  }
+  const correct = prepareBoundPrompt(native.replace('Réplique b numéro 2.</d>', 'Réplique b numéro 2.</d> Elena closes her lips.'), take, bound.seconds);
+  assert.ok(correct.includes('Réplique b numéro 2.</d> Elena closes her lips.'));
+  assert.ok(!correct.includes('<Subject 2> closes their lips and listens silently.'));
+});
+
+test('silent on-screen cast and voice-over need closed lips, but empty aerials do not', () => {
+  const film = plannedV4();
+  const silent = reviseItem(film, 'seg-2', { dialogue: [] });
+  const bound = boundContext(silent, 'seg-2')!;
+  const prepared = prepareBoundPrompt(bound.take.prompt, bound.take, bound.seconds);
+  assert.match(prepared, /\[Shot 1\] Visible characters remain silent, with lips gently closed\./);
+  assert.equal(prepareBoundPrompt(prepared, bound.take, bound.seconds), prepared);
+  const voiced = reviseItem(silent, 'seg-2', { dialogue: [{ speaker: 'Narrator', line: 'Morning at the resort.', voiceover: true }] });
+  const voice = boundContext(voiced, 'seg-2')!;
+  const voicedPrompt = prepareBoundPrompt(voice.take.prompt, voice.take, voice.seconds);
+  assert.match(voicedPrompt, /Visible characters remain silent, with lips gently closed\./);
+  assert.match(voicedPrompt, /Voice-over \(S1\).*<d>/);
+  assert.doesNotMatch(voicedPrompt, /Voice-over closes/);
+  const aerial = boundContext(film, 'seg-1')!;
+  assert.doesNotMatch(prepareBoundPrompt(aerial.take.prompt, aerial.take, aerial.seconds), /lips gently closed/);
 });

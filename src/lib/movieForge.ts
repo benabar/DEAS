@@ -1,5 +1,5 @@
-import { boundDirector, validateBoundPrompt } from './movieDirector';
-import { protectsScene } from './movieManifest.ts';
+import { boundDirector, directorBindings, directorSpeech, directorText, prepareBoundPrompt, type MovieDirectorTake } from './movieDirector';
+import { editItem, protectsScene, reviseItem } from './movieManifest.ts';
 /**
  * Movie Maker scene prompts through Prompt Forge (UX-22d7c): the planner decides the story, the scenes and which media go where; the
  * prompt each scene is generated with is then written by the scene model's own Prompt Forge writer — for MiniMax H3 the Director
@@ -39,6 +39,43 @@ const asRef = (r: SceneRef, toSrc: (p: string) => string): VideoRef => ({
   ...(r.boxes ? { boxes: r.boxes } : {}), ...(r.keep ? { keep: r.keep } : {}), ...(r.drop ? { drop: r.drop } : {}), ...(r.description ? { description: r.description } : {}),
 });
 
+/** Bound Movie Maker uses the compiled aliases, never the independent picture picker’s auto numbering.
+ * Keep physical lane order and durations identical to the handoff; avoid offering another identity for a setting.
+ * A seamless native take can share slots across scenes. Its inactive slots stay in place but are not subjects for this scene. */
+export function boundForgeReferences(take: MovieDirectorTake, refs: VideoRef[], s: Pick<SceneForgeSettings, 'inputRoot' | 'outputRoot' | 'seePictures'>): H3Reference[] {
+  const bindings = new Map(directorBindings(take).map(binding => [binding.alias, binding]));
+  const byPath = new Map(refs.map(ref => [ref.item.path, ref]));
+  const tags = { image: 'Picture', video: 'Video', audio: 'Audio' } as const;
+  const clean = take.media.map(media => {
+    const ref = byPath.get(media.path);
+    if (!ref || ref.item.media !== media.type) throw new Error('The Forge reference lanes no longer match the prepared scene.');
+    // These are picker annotations, not ownership. The permanent identity is the authority for bound movies.
+    const { label: _label, boxes: _boxes, who: _who, whoAxis: _axis, videoRole: _role, instructions: _notes, ...rest } = ref;
+    return { ...rest, label: 'custom', trimStart: media.trimStart, trimEnd: media.trimEnd };
+  });
+  const rows = forgeReferences(clean, 'REF2VA', s.inputRoot, s.outputRoot);
+  return take.media.map((media, i) => {
+    const alias = `<${tags[media.type]} ${media.slot + 1}>`;
+    const binding = bindings.get(alias), ref = byPath.get(media.path)!;
+    const { role: _role, subject_group: _group, easy_role: _easy, path, local, ...row } = rows[i];
+    if (row.kind !== media.type) throw new Error('The Forge reference lanes no longer match the prepared scene.');
+    const note = binding && directorText(ref.instructions ?? '') ? ref.instructions?.trim() : '';
+    const instruction = (text: string) => [text, note].filter(Boolean).join(' ');
+    const visibility = s.seePictures && row.kind === 'image' && binding ? { path, local } : {};
+    if (!binding) return { ...row, ...(row.kind === 'image' ? { role: 'custom', easy_role: 'custom' } : row.kind === 'video' ? { role: 'motion' } : {}),
+      instructions: 'Shared native take slot, inactive in this scene. Do not use as a subject or voice.' };
+    if (binding.role === 'identity') {
+      const n = Number(binding.subject?.match(/^<Subject (\d+)>$/)?.[1]);
+      if (!Number.isInteger(n) || n < 1) throw new Error(`Missing a permanent Subject for ${alias}.`);
+      const identity = instruction(`Identity reference for ${binding.subject} (${binding.identity ?? 'the assigned character'}). Keep their likeness.`);
+      return { ...row, ...visibility, ...(row.kind === 'image' ? { role: 'subject', easy_role: `character-${n}`, subject_group: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[n - 1] ?? `character-${n}` } : { role: 'identity' }), instructions: identity };
+    }
+    if (binding.role === 'voice') return { ...row, instructions: instruction(`Voice timbre for ${binding.subject ?? binding.identity}. Follow only the scripted dialogue.`) };
+    if (binding.role === 'setting') return { ...row, ...visibility, role: 'custom', easy_role: 'place', instructions: instruction(`Location reference for ${binding.subject ?? alias}; setting only.`) };
+    return { ...row, ...visibility, role: 'motion', instructions: instruction('Background motion reference only.') };
+  });
+}
+
 /** A scene as it was before Prompt Forge wrote its prompt. */
 const beforeForge = (scene: MovieItem): MovieItem => scene.draft === undefined ? scene : { ...scene, text: scene.draft, forged: undefined };
 /** A text that is a finished MiniMax H3 prompt already, whoever wrote it. */
@@ -67,12 +104,68 @@ export function forgedPatch(m: MovieManifest, sceneId: string, prompt: string): 
   const scene = m.items.find(i => i.id === sceneId);
   if (scene && boundDirector(m, scene)) {
     const bound = boundContext(m, sceneId)!;
-    validateBoundPrompt(prompt, bound.take, bound.seconds);
-    return { text: prompt, forged: true, draft: beforeForge(scene).text, forgedFrom: directorSeal(bound.basis, prompt), directorIssue: undefined };
+    const approved = prepareBoundPrompt(prompt, bound.take, bound.seconds);
+    return { text: approved, forged: true, draft: beforeForge(scene).text, forgedFrom: directorSeal(bound.basis, approved), directorIssue: undefined };
   }
   const print = scene && !sceneFamily(m, scene) ? forgePrint(m, sceneId) : undefined;
   return { text: prompt, forged: true, ...(scene && print ? { draft: beforeForge(scene).text, forgedFrom: print } : { draft: undefined, forgedFrom: undefined }) };
 }
+// An unapproved manual edit retains its planner source, but this value can
+// never equal a directorSeal. The existing manifest fields remain saveable.
+const MANUAL_PENDING = 'director-manual-pending';
+const structuredEdit = (text: string) => isH3Prompt(text) ||
+  /^[ \t]*(?:summary|retention_analysis|overall_soundscape|non_diegetic_music):/m.test(text) ||
+  /<\/?d>|<(?:Subject|Picture|Video|Audio|RefMod) \d+>|\[Shot \d+\]/i.test(text);
+
+/** Textarea typing keeps the original story and does not consult the provider. */
+export function editScenePrompt(m: MovieManifest, id: string, text: string): MovieManifest {
+  const scene = m.items.find(item => item.id === id);
+  if (!scene || !boundDirector(m, scene) || (scene.draft === undefined && !structuredEdit(text) && !structuredEdit(scene.text))) {
+    return editItem(m, id, text);
+  }
+  if (text === scene.text) return m;
+  const draft = scene.draft ?? (!structuredEdit(scene.text) ? scene.text :
+    [...scene.revisions].reverse().find(revision => revision.text.trim() && !structuredEdit(revision.text))?.text ?? '');
+  return reviseItem(m, id, { text, draft, forged: true, forgedFrom: MANUAL_PENDING, directorIssue: undefined });
+}
+
+/** Approval of manual changes uses the exact same local contract as Forge's
+ * response. On refusal retain the artist's draft, with the reason. */
+export function checkManualScenePrompt(m: MovieManifest, id: string): MovieManifest {
+  const scene = m.items.find(item => item.id === id);
+  if (!scene || scene.locked || !boundDirector(m, scene) || scene.forgedFrom !== MANUAL_PENDING) return m;
+  if (!structuredEdit(scene.text)) {
+    return reviseItem(m, id, { forged: undefined, draft: undefined, forgedFrom: undefined, directorIssue: undefined });
+  }
+  try {
+    if (!scene.draft?.trim()) throw new Error('The original scene brief is missing. Restore the brief before validating a manually edited Director prompt.');
+    const bound = boundContext(m, id)!;
+    const before = directorSpeech(bound.take.prompt), after = directorSpeech(scene.text);
+    // Creative edits need no dialogue change. If only the approved words or
+    // valid language tag changed, update the corresponding unlocked line
+    // atomically before sealing the current text. Never infer a new cast.
+    let candidate = m;
+    if (before.length === after.length && before.every((line, n) => line.subject === after[n].subject && line.speaker === after[n].speaker)) {
+      const lines = [...scene.dialogue ?? []];
+      const shotIds = scene.scriptShots?.map(shot => shot.id) ?? ['opening'];
+      const ordered = shotIds.flatMap(shotId => lines.map((line, i) => ({ line, i })).filter(({ line }) => (line.shotId ?? shotIds[0]) === shotId));
+      if (ordered.length === before.length && ordered.every(({ line }, n) => line.line === before[n].words && (line.language ?? 'English') === before[n].language)) {
+        let changed = false;
+        for (const [n, { line, i }] of ordered.entries()) {
+          if (before[n].words === after[n].words && before[n].language === after[n].language) continue;
+          if (line.locked) throw new Error('Unlock the dialogue before changing or removing it.');
+          lines[i] = { ...line, line: after[n].words, ...(before[n].language === after[n].language ? {} : { language: after[n].language }) };
+          changed = true;
+        }
+        if (changed) candidate = reviseItem(m, id, { dialogue: lines });
+      }
+    }
+    return reviseItem(candidate, id, forgedPatch(candidate, id, scene.text));
+  } catch (error) {
+    return reviseItem(m, id, { directorIssue: (error instanceof Error ? error.message : String(error)).slice(0, 1000) });
+  }
+}
+
 /** What the writer is told about the song in a scene of a music video. */
 function songBrief(m: MovieManifest, scene: MovieItem): string {
   const words = sungIn(m, scene.id);
@@ -119,19 +212,18 @@ export function sceneForgeRequest(m: MovieManifest, sceneId: string, s: SceneFor
   if (boundDirector(m, scene)) {
     const bound = boundContext(m, sceneId)!;
     const refs = (bound.refs ?? []).map(ref => asRef(ref, s.toSrc));
-    const references = forgeReferences(refs, 'REF2VA', s.inputRoot, s.outputRoot)
-      .map(({ path, local, ...row }) => s.seePictures && row.kind === 'image' ? { ...row, path, local } : row);
+    const references = boundForgeReferences(bound.take, refs, s);
     const definitions = bound.take.prompt.split('\n\nsummary:')[0].replace(/^subject_definitions:\n/, '');
     const lines = [...bound.take.prompt.matchAll(/(?:<Subject \d+>|Off-screen voice of [^<\n]+?|Voice-over) \(S\d+\)[^<>\n]*<d>[^<>]*<\/d>/g)].map(match => match[0]);
-    const retention = bound.take.prompt.match(/retention_analysis:\n([\s\S]*?)\n\ndetailed_description:/)?.[1];
+    const authoredShots = bound.take.prompt.match(/detailed_description:\n([\s\S]*?)\n\noverall_soundscape:/)?.[1].split(/(?=^\[Shot \d+\])/m).map(shot => shot.trim()).filter(Boolean) ?? [];
+    const lockedCuts = authoredShots.length > 1;
     brief += [
-      '', 'LOCKED DIRECTOR BINDINGS. Keep the Subject definitions below verbatim, one per line. Subject numbers are permanent, including gaps. Picture, Video, Audio and RefMod numbers refer to their own lanes. Never use <Reference N>. Settings and backgrounds are media, not cast.',
-      'Subject definitions (copy exactly):', definitions,
-      ...(retention ? ['Retention constraints:', retention] : []),
-      'Write the detailed description, camera, environment, soundscape and summary from the authored brief. Preserve its time of day, props, causality and ending. Do not invent a role, action or change that contradicts the brief. Start detailed_description with one or two sentences of overall visual style only, followed by [Shot 1] without a timestamp. Put spoken clauses only inside their shot; number subsequent internal cuts at MM:SS.mmm within this clip. An edit between clips is not an internal cut.',
-      ...(lines.length ? ['Insert these exact spoken clauses once each, in this order, only in detailed_description. Never quote them elsewhere:', ...lines] : ['No spoken lines for this scene.']),
+      '', 'Follow the native H3 REF2VA structure. The supplied Subject and media definitions are the fixed cast and reference mapping; DEAS keeps these bindings. Develop appearance, wardrobe, actions, camera, environment and sound in the creative sections. Use the existing Subject and media tags, including gaps, and only the active scene references. Preserve the planned events, props and continuity.',
+      'Open detailed_description with optional visual style then [Shot 1]. Number later cuts in order and give their times within the clip. Respect any authored cut times.',
+      ...(lines.length ? ['Keep each scripted speaker, language and line once, in chronological order, inside <d> tags in detailed_description. A speaking character closes their lips after their line; the others listen silently and react naturally.'] : ['Silent characters keep their lips closed and react naturally. No dialogue.']),
+      ...(lockedCuts ? ['Authored internal shots and dialogue placement:', ...authoredShots] : lines),
     ].join('\n');
-    return { request: { model: s.model, mode: 'REF2VA', brief, existing_definitions: definitions, duration: bound.seconds, shots: s.shots,
+    return { request: { model: s.model, mode: 'REF2VA', brief, existing_definitions: definitions, duration: bound.seconds, shots: lockedCuts ? authoredShots.length : s.shots,
       detail: s.detail, creativity: s.creativity, references, easy: false, see_pictures: s.seePictures } };
   }
   const v = scene.inputs ?? {};
@@ -213,8 +305,10 @@ export function sceneForgeJob(m: MovieManifest, sceneId: string, s: SceneForgeSe
       if (!bound) return { run: (endpoint, root, id) => forgeScene(endpoint, root, r.request, id) };
       return { run: async (endpoint, root, id) => {
         const output = await forgeH3(endpoint, root, { ...r.request, request_id: id });
-        validateBoundPrompt(output.simple_prompt ?? '', bound.take, bound.seconds);
-        return output;
+        // The native writer owns the creative sections. Apply the fixed bindings once before approval;
+        // forgedPatch is idempotent and Studio receives the sealed string without rewriting it.
+        const simple_prompt = prepareBoundPrompt(output.simple_prompt ?? '', bound.take, bound.seconds);
+        return { ...output, simple_prompt };
       } };
     } catch (e) { return { blocked: 'binding', detail: e instanceof Error ? e.message : String(e) }; }
   }

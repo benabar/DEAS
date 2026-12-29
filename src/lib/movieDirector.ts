@@ -137,6 +137,7 @@ export function movieDirectorTake(
   });
   const retention = actors.map(id => `${subject(id)}: partially_preserved - keep the character identity consistent.`);
   const offscreen = (id?: string) => id ? `Off-screen voice of ${cast.get(id)}` : 'Voice-over';
+  let settingIndex = 0;
   for (const ref of activeRefs) {
     const label = labels.get(ref.path), id = owners.get(ref.path);
     require(label, 'A scene reference is missing from this take.');
@@ -145,8 +146,12 @@ export function movieDirectorTake(
       if (!id || !speakers.has(id)) continue;
       require(!voices.has(id), 'Use one voice file per speaking identity.');
       voices.add(id);
-      definitions.push(`${label} lends its timbre to ${active.has(id) ? subject(id) : offscreen(id)} (${speakers.get(id)}).`);
+      definitions.push(`${label} lends its timbre to ${active.has(id) ? subject(id) : offscreen(id)}.`);
       retention.push(`${label}: reference - borrow the voice timbre and follow the scripted words.`);
+    } else if (!id && projectSubjects && ref.media === 'image') {
+      const setting = `<Subject ${numbering.length + ++settingIndex}>`;
+      definitions.push(`${setting} is the setting shown in ${label}.`);
+      retention.push(`${setting}: weak_reference - retain the scene guidance.`);
     } else if (!id) {
       definitions.push(`${label} guides ${ref.media === 'video' ? 'background motion' : 'the setting'}.`);
       retention.push(`${label}: weak_reference - retain the scene guidance.`);
@@ -200,8 +205,11 @@ export function directorInputs(movie: MovieManifest, scene: MovieItem): { scene:
   for (const ref of selected) {
     const file = pool.find(file => file.path === ref.path);
     if (!file || file.media !== ref.media) throw new Error('A scene reference is missing from its media tiles or has changed kind.');
-    if (file.characterId && (file.label === 'place' || ref.label === 'place')) {
+    if (file.characterId && file.label === 'place') {
       throw new Error('A setting reference cannot be owned by a character. Review its media tile.');
+    }
+    if (!file.characterId && ref.media !== 'audio' && (file.who?.length || file.boxes?.length || /^(?:character|group)-/.test(file.label ?? ''))) {
+      throw new Error('Associate each character reference with a permanent identity.');
     }
   }
   const pictured = selected.filter(ref => ref.media !== 'audio').flatMap(ref => owner.get(ref.path) ?? []);
@@ -232,9 +240,24 @@ export function directorInputs(movie: MovieManifest, scene: MovieItem): { scene:
     else if (speakers.has(id) || available.length > 1) throw new Error(`Choose one voice tile for ${names.get(id)}.`);
   }
   const stable = refs.map(ref => {
-    const file = pool.find(file => file.path === ref.path);
-    const duration = ref.media === 'image' ? undefined : file?.sourceDuration ?? ref.sourceDuration;
-    return duration === undefined ? ref : { ...ref, sourceDuration: duration };
+    const file = pool.find(file => file.path === ref.path)!;
+    const duration = ref.media === 'image' ? undefined : file.sourceDuration ?? ref.sourceDuration;
+    // The global tile owns identity and role. A previous picker selection can
+    // have left stale scene-local labels or people boxes on the same path.
+    const { label: _label, who: _who, whoAxis: _axis, boxes: _boxes, ...physical } = ref;
+    const subject = file.characterId ? people.findIndex(person => person.id === file.characterId) + 1 : 0;
+    const label = ref.media === 'audio' ? undefined : subject ? `character-${subject}`
+      : ref.media === 'image' && (!file.label || /^(?:auto|automatic|place)$/i.test(file.label)) ? 'place' : file.label;
+    // A one-person annotation explicitly on the global tile is legitimate
+    // only if all of its numbered entries identify this permanent Subject.
+    const compatible = subject > 0 && ref.media !== 'audio' &&
+      (!file.who?.length || file.who.every(n => n === subject)) &&
+      (!file.boxes?.length || file.boxes.every(box => box.n === subject));
+    return { ...physical, ...(label ? { label } : {}),
+      ...(compatible && file.who?.length ? { who: file.who } : {}),
+      ...(compatible && file.boxes?.length ? { boxes: file.boxes } : {}),
+      ...(compatible && (file.who?.length || file.boxes?.length) && file.whoAxis ? { whoAxis: file.whoAxis } : {}),
+      ...(duration !== undefined ? { sourceDuration: duration } : {}) };
   }).sort((a, b) => ['image','video','audio'].indexOf(a.media) - ['image','video','audio'].indexOf(b.media));
   const known = movie.identityRefmods ?? [...scene.inputs?.refmods ?? [], ...movie.refmods ?? []];
   const owners = new Map(people.flatMap(person => (person.refmods ?? []).map(name => [name, person.id] as const)));
@@ -260,28 +283,173 @@ function sections(text: string) {
   }
   return matches.map((match, n) => text.slice(match.index + match[0].length, matches[n + 1]?.index ?? text.length).trim());
 }
-const utterances = (text: string) => [...text.matchAll(/(<Subject \d+>|Off-screen voice of [^<\n]+?|Voice-over) \((S\d+)\)[^<>\n]*?<d>([^<>]*)<\/d>/g)];
+// Parse a natural delivery clause around the exact native Subject/speech-ID tags.
+// The delivery wording is not part of the locked dialogue signature.
+const utterancePattern = /(<Subject \d+>|Off-screen voice of [^<\n]+?(?=\s*\(\s*S\d+\s*\))|Voice-over)[^<>\n.!?]*?\(\s*(S\d+)\s*\)(?:[^<>\n]|<Audio \d+>)*?<d>([^<>]*)<\/d>/g;
+const utterances = (text: string) => [...text.matchAll(utterancePattern)];
+/** The same native clauses the shared validator reads, for local text edits. */
+export function directorSpeech(prompt: string): { subject: string; speaker: string; language: string; words: string }[] {
+  return utterances(sections(prompt)[3]).map(line => {
+    const spoken = /^\[([^\]]+)\]\s+([\s\S]+)$/.exec(line[3]);
+    if (!spoken || !directorLanguage(spoken[1]) || !directorText(spoken[2]) || !spoken[2].trim()) {
+      throw new Error('Use a valid language tag and plain spoken words in each dialogue clause.');
+    }
+    return { subject: line[1], speaker: line[2], language: spoken[1], words: spoken[2] };
+  });
+}
 const cleanWords = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+const aliasPattern = /<(?:Subject|Picture|Video|Audio|RefMod) \d+>/g;
+const mediaPattern = /<(?:Picture|Video|Audio|RefMod) \d+>/g;
 
-/** Validate Forge's authored text in place. The approved string is sent verbatim. */
-export function validateBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: number): void {
-  if (Array.from(prompt).length > 7000 || /(?:```|~~~|===SEGMENT:)/i.test(prompt)) throw new Error('Prompt Forge returned an oversized prompt or leftover formatting markers.');
+export interface DirectorAliasBinding {
+  alias: string;
+  subject?: string;
+  identity?: string;
+  role: 'identity' | 'voice' | 'setting' | 'motion';
+}
+
+/** The deterministic lane associations, derived from compiler-only definitions;
+ * do not add fields to the native media wire format. */
+export function directorBindings(take: MovieDirectorTake): DirectorAliasBinding[] {
+  return bindingsFromDefinitions(sections(take.prompt)[0]);
+}
+function bindingsFromDefinitions(canonical: string): DirectorAliasBinding[] {
+  const result: DirectorAliasBinding[] = [];
+  const names = new Map<string, string>();
+  for (const line of canonical.split('\n')) {
+    const character = /^(<Subject \d+>) is (.+?), with the appearance in (.+)\.$/.exec(line);
+    if (character) {
+      names.set(character[1], character[2]);
+      for (const alias of character[3].match(mediaPattern) ?? [])
+        result.push({ alias, subject: character[1], identity: character[2], role: 'identity' });
+      continue;
+    }
+    const audio = /^(<Audio \d+>) lends its timbre to (.+)\.$/.exec(line);
+    if (audio) result.push({ alias: audio[1], subject: audio[2], identity: names.get(audio[2]) ?? audio[2].replace(/^Off-screen voice of /, ''), role: 'voice' });
+    const setting = /^(<Subject \d+>) is the setting shown in (<Picture \d+>)\.$/.exec(line);
+    if (setting) result.push({ alias: setting[2], subject: setting[1], role: 'setting' });
+    const guidance = /^(<(?:Picture|Video) \d+>) guides (the setting|background motion)\.$/.exec(line);
+    if (guidance) result.push({ alias: guidance[1], role: guidance[2] === 'the setting' ? 'setting' : 'motion' });
+  }
+  return result;
+}
+
+const quoteRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function namedSubjects(canonical: string): Map<string, string> {
+  const identities = new Map(bindingsFromDefinitions(canonical).filter(row => row.subject && row.identity).map(row => [row.subject!, row.identity!]));
+  const names = new Map<string, string>();
+  for (const [subject, identity] of identities) names.set(identity, subject);
+  // A distinct first or last name is safe; titles and short honorifics aren't.
+  for (const [subject, identity] of identities) {
+    const words = identity.match(/[\p{L}\p{M}'’-]+/gu) ?? [];
+    for (const word of [words[0], words.at(-1)]) {
+      if (!word || word.length < 3 || /^(doctor|professor|mister|madam|sir|miss)$/i.test(word)) continue;
+      const owners = [...identities].filter(([, name]) => (name.match(/[\p{L}\p{M}'’-]+/gu) ?? []).some(part => part.toLowerCase() === word.toLowerCase()));
+      if (owners.length === 1 && !names.has(word)) names.set(word, subject);
+    }
+  }
+  return names;
+}
+
+/** Clear quotation by a cast member, voice or speaker isn't silent ambience or
+ * signage. Block a second, untagged dialogue path without banning quoted props. */
+function hasUntaggedSpeech(text: string, canonical: string): boolean {
+  const names = [...namedSubjects(canonical).keys()].sort((a, b) => b.length - a.length).map(quoteRegex);
+  const speakers = ['<Subject \\d+>', '(?:the )?(?:off-screen voice|voice[- ]over|narrator|voice|speaker(?: \\d+)?|announcer|character|man|woman)', 'he|she|they', ...names].join('|');
+  const verbs = 'says|answers|replies|whispers|shouts|speaks|asks|utters|calls|remarks|exclaims|murmurs';
+  const delivery = '(?:\\s+[^<>\\n"“”‘’:\\.!?]{1,60})?\\s*[:,]?\\s*';
+  const quote = '["“‘][^"”’\\n]+["”’]';
+  const pattern = '(?<![\\p{L}\\p{N}])(?:' + speakers + ')\\s+(?:' + verbs + ')\\b' + delivery + quote;
+  return new RegExp(pattern, 'iu').test(text);
+}
+
+/** Catch explicit, mechanically contradictory claims, not interpretations of free prose.
+ * This intentionally isn't a second LLM or a general English grammar checker. */
+function checkBindingClaims(prose: string, canonical: string): void {
+  const bindings = bindingsFromDefinitions(canonical);
+  const owners = new Map(bindings.map(binding => [binding.alias, binding.subject ?? '']));
+  const names = new Map(bindings.filter(binding => binding.role === 'identity').map(binding => [binding.subject!, binding.identity!]));
+  const namedOwners = new Map(bindings.filter(binding => binding.subject && binding.identity).map(binding => [binding.subject!, binding.identity!]));
+  const check = (subject: string, ref: string) => {
+    if (owners.has(ref) && owners.get(ref) !== subject) {
+      throw new Error('Prompt Forge wrote a contradictory Director reference binding: ' + ref + ' for ' + subject + '.');
+    }
+  };
+  // Only obvious ownership statements. Stop at a new subject/sentence to avoid
+  // confusing a two-person shot, a spatial relation or a shared setting.
+  const clauses = prose.replace(/<d>[^<>]*<\/d>/g, '').split(/\n|[.!?;](?:\s+|$)/);
+  for (const clause of clauses) {
+    for (const name of names) {
+      const explicitName = clause.includes(name[0] + ' is ');
+      if (explicitName) {
+        const following = clause.slice(clause.indexOf(name[0] + ' is ') + name[0].length + 4).trimStart();
+        if (names.has(name[0]) && [...names.keys()].some(other => other !== name[0] && following.startsWith(other))) {
+          throw new Error('Prompt Forge wrote a contradictory Director Subject identity binding.');
+        }
+        if (following === name[1] || following.startsWith(name[1] + ',') || following.startsWith(name[1] + ' ')) continue;
+        for (const other of names) {
+          if (other[0] !== name[0] && following !== name[1] &&
+              (following === other[1] || following.startsWith(other[1] + ',') || following.startsWith(other[1] + ' '))) {
+            throw new Error('Prompt Forge wrote a contradictory Director Subject identity binding.');
+          }
+        }
+      }
+    }
+    for (const claim of clause.matchAll(/(<Subject \d+>)(?:(?!<Subject \d+>)[^<>])*?(?:appearance (?:comes )?(?:from|in)|look (?:comes )?(?:from|in)|face (?:comes )?(?:from|in)|identity (?:comes )?(?:from|in)|voice (?:comes )?(?:from|in)|timbre (?:comes )?(?:from|in)|is (?:identified|voiced) by|is the setting shown in)\s*((?:<(?:Picture|Video|Audio|RefMod) \d+>(?:\s*(?:,|and)\s*)?)+)/gi)) {
+      for (const ref of claim[2].match(mediaPattern) ?? []) check(claim[1], ref);
+    }
+    for (const claim of clause.matchAll(/(<(?:Picture|Video|Audio|RefMod) \d+>)\s*(?:lends (?:its )?(?:voice|timbre) to|is (?:the |an? )?(?:identity|appearance|face|voice|timbre|visual) reference (?:for|of)|supplies (?:the |its )?(?:voice|timbre|identity|appearance|face) (?:to|for|of)|belongs to)\s*(<Subject \d+>|[^<>]+)/gi)) {
+      const explicit = claim[2].trim();
+      const subject = /^(<Subject \d+>)/.exec(explicit)?.[1];
+      if (subject) check(subject, claim[1]);
+      else {
+        const name = [...namedOwners].sort((a, b) => b[1].length - a[1].length).find(([, actor]) =>
+          explicit === actor || explicit.startsWith(actor + ' ') || explicit.startsWith(actor + ','));
+        if (name) check(name[0], claim[1]);
+      }
+    }
+  }
+}
+
+/** A single contract checks both authored Forge responses and stored approved prompts.
+ * Only before approval may subject_definitions be compiled deterministically. */
+function checkedBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: number, prepare: boolean): string {
+  const invalidFormat = (text: string) => Array.from(text).length > 7000 || /(?:```|~~~|===SEGMENT:)/i.test(text);
+  if (invalidFormat(prompt)) throw new Error('Prompt Forge returned an oversized prompt or leftover formatting markers.');
   const fields = sections(prompt), expected = sections(take.prompt);
-  if (fields.some(value => !value)) throw new Error('Prompt Forge left a Director section empty.');
-  const definitions = new Set(fields[0].split(/\r?\n/).map(line => line.trim()));
-  const required = expected[0].split('\n');
-  if (definitions.size !== required.length || required.some(line => !definitions.has(line))) {
+  if (fields.slice(prepare ? 1 : 0).some(value => !value)) throw new Error('Prompt Forge left a Director section empty.');
+  if (!prepare && fields[0] !== expected[0]) {
     throw new Error('Prompt Forge changed a Subject, reference or speaker binding in subject_definitions.');
   }
-  const allowed = new Set(take.prompt.match(/<(?:Subject|Picture|Video|Audio|RefMod) \d+>/g) ?? []);
-  take.refmods.forEach(row => allowed.add(`<RefMod ${row.slot}>`));
+  const allowed = new Set(take.prompt.match(aliasPattern) ?? []);
   for (const tag of prompt.match(/<[^<>\n]*>/g) ?? []) {
-    if (tag !== '<d>' && tag !== '</d>' && !allowed.has(tag)) throw new Error(`Prompt Forge used an unknown or inactive Director alias ${tag.slice(0, 60)}.`);
+    if (tag !== '<d>' && tag !== '</d>' && !allowed.has(tag)) throw new Error('Prompt Forge used an unknown or inactive Director alias ' + tag.slice(0, 60) + '.');
   }
+  for (const alias of prompt.match(/\b(?:Subject|Picture|Video|Audio|RefMod)\s+\d+\b/gi) ?? []) {
+    if (![...allowed].some(tag => tag.slice(1, -1).toLowerCase() === alias.toLowerCase().replace(/\s+/g, ' '))) {
+      throw new Error('Prompt Forge used an unknown or inactive Director alias ' + alias + '.');
+    }
+  }
+  checkBindingClaims(prompt, expected[0]);
   const known = utterances(expected[3]), written = utterances(fields[3]);
   const speakerIds = new Set(known.map(line => line[2]));
-  if ((prompt.match(/\(S\d+\)/g) ?? []).some(id => !speakerIds.has(id.slice(1, -1)))) {
+  if (written.some(line => (line[0].match(/\bS\d+\b/g) ?? []).length !== 1)) throw new Error('Prompt Forge used multiple speech IDs for a spoken clause.');
+  if (fields.slice(1).some(field => (field.match(/\bS\d+\b/g) ?? []).some(id => !speakerIds.has(id)))) {
     throw new Error('Prompt Forge used an unknown speech ID.');
+  }
+  const voiceBindings = bindingsFromDefinitions(expected[0]).filter(binding => binding.role === 'voice');
+  for (const spoken of written) for (const alias of spoken[0].match(/<Audio \d+>/g) ?? []) {
+    const voice = voiceBindings.find(binding => binding.alias === alias);
+    if (!voice || (voice.subject !== spoken[1] && spoken[1] !== 'Off-screen voice of ' + voice.identity)) {
+      throw new Error('Prompt Forge wrote a contradictory Director voice binding in the spoken clause.');
+    }
+  }
+  for (const field of [fields[1], fields[2], fields[4], fields[5]]) {
+    for (const pair of field.matchAll(/(<Subject \d+>)\s*\(\s*(S\d+)\s*\)/g)) {
+      if (!known.some(line => line[1] === pair[1] && line[2] === pair[2])) {
+        throw new Error('Prompt Forge wrote a contradictory Subject and speech ID association.');
+      }
+    }
   }
   const tags = prompt.match(/<\/?d>/g)?.length ?? 0;
   if (tags !== known.length * 2 || written.length !== known.length || known.some((line, n) => line[1] !== written[n][1] ||
@@ -289,10 +457,17 @@ export function validateBoundPrompt(prompt: string, take: MovieDirectorTake, sec
   const outside = cleanWords(prompt.replace(/<d>[^<>]*<\/d>/g, ''));
   for (const line of known) {
     const words = cleanWords(line[3].replace(/^\[[^\]]+\]\s*/, ''));
-    const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(String.raw`(?<![\p{L}\p{N}])${escaped}(?![\p{L}\p{N}])`, 'iu').test(outside)) {
+    const escaped = words.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&');
+    const shortLine = (words.match(/[\p{L}\p{N}]+/gu) ?? []).length <= 2;
+    const pattern = shortLine
+      ? '(?:["“‘]' + escaped + '["”’]|\\b(?:says|answers|replies|whispers|shouts|speaks|asks|utters|calls|remarks|exclaims)\\s*:\\s*["“‘]?' + escaped + ')'
+      : '(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])';
+    if (new RegExp(pattern, 'iu').test(outside)) {
       throw new Error('Prompt Forge repeated a spoken line outside its dialogue tag.');
     }
+  }
+  if (hasUntaggedSpeech(prompt.replace(/<d>[^<>]*<\/d>/g, '\n'), expected[0])) {
+    throw new Error('Prompt Forge wrote a spoken quotation outside its dialogue tag.');
   }
   const cuts = (text: string) => [...text.matchAll(/\[Shot\s+(\d+)\]\s*(?:At\s+(\d+):(\d+(?:\.\d+)?))?/gi)];
   const shots = cuts(fields[3]), lockedCuts = cuts(expected[3]);
@@ -303,14 +478,100 @@ export function validateBoundPrompt(prompt: string, take: MovieDirectorTake, sec
     previous = time;
     return invalid;
   })) throw new Error('Prompt Forge returned missing, unordered or out-of-range internal shot times.');
-  // REF2VA allows an opening line of visual style before [Shot 1], never a spoken clause.
   const preamble = fields[3].slice(0, shots[0].index);
-  if (/<\/?d>|\(\s*S\d+\s*(?:,\s*S\d+\s*)*\)/i.test(preamble)) {
+  if (/<\/?d>|\bS\d+\b/i.test(preamble)) {
     throw new Error('Prompt Forge put dialogue or a speech ID before [Shot 1].');
   }
+  const outsideClauses = fields[3].replace(utterancePattern, '');
+  if (/\bS\d+\b/i.test(outsideClauses)) {
+    throw new Error('Prompt Forge used a speech ID outside its spoken clause.');
+  }
   if (lockedCuts.length > 1 && (shots.length !== lockedCuts.length || lockedCuts.some((shot, n) => {
-    const dialogueAt = (text: string, marks: typeof shots) => utterances(text.slice(marks[n].index, marks[n + 1]?.index)).map(line => line[0]);
+    const dialogueAt = (text: string, marks: typeof shots) => utterances(text.slice(marks[n].index, marks[n + 1]?.index)).map(line => line.slice(1, 4));
     return shot[2] !== shots[n][2] || shot[3] !== shots[n][3] ||
       JSON.stringify(dialogueAt(expected[3], lockedCuts)) !== JSON.stringify(dialogueAt(fields[3], shots));
   }))) throw new Error('Prompt Forge changed a locked internal shot time or moved its dialogue.');
+  if (!prepare) return prompt;
+  const assembled = 'subject_definitions:\n' + expected[0] + '\n\n' + prompt.slice(prompt.search(/^summary:/m));
+  if (invalidFormat(assembled)) throw new Error('The assembled Director prompt exceeds 7,000 characters.');
+  return assembled;
+}
+
+/** Complete the speaker's action, not the dialogue. H3 receives explicit closed
+ * lips after each visible spoken line; leave already-authored closure intact. */
+function closeVisibleSpeakers(prompt: string): string {
+  const opening = /^detailed_description:[ \t]*(?:\r?\n)?/m.exec(prompt);
+  const end = prompt.search(/^overall_soundscape:/m);
+  if (!opening || end < 0) return prompt; // six sections already checked
+  const start = opening.index + opening[0].length;
+  const body = prompt.slice(start, end);
+  const spoken = utterances(body);
+  const names = namedSubjects(sections(prompt)[0]);
+  const namedTags = [...names.keys()].sort((a, b) => b.length - a.length).map(quoteRegex);
+  const nameMatcher = namedTags.length ? new RegExp('(?<![\\p{L}\\p{N}])(?:' + namedTags.join('|') + ')(?![\\p{L}\\p{N}])', 'giu') : undefined;
+  const closures: { at: number; line: string }[] = [];
+  for (const [n, speech] of spoken.entries()) {
+    if (!speech[1].startsWith('<Subject ')) continue;
+    const finish = speech.index! + speech[0].length;
+    // Do not mistake the next speaker's expression for this speaker's closure.
+    const next = body.slice(finish, spoken[n + 1]?.index ?? body.length).split(/\[Shot\s+\d+\]/i)[0].slice(0, 180);
+    const firstBeat = next.replace(/^[\s.,;:]+/, '').split(/(?<=[.!?])\s+/)[0];
+    const closure = /\b(?:closes?|seals?|shuts?)\b[^.!?]{0,40}\b(?:lips|mouth)\b|\b(?:lips|mouth)\b[^.!?]{0,30}\b(?:closed|sealed|shut)\b|\b(?:closed|sealed|shut)\s+(?:lips|mouth)\b|\bstops speaking\b/i.exec(firstBeat);
+    if (closure) {
+      const prefix = firstBeat.slice(0, closure.index);
+      const explicit = [
+        ...[...prefix.matchAll(/<Subject \d+>/g)].map(tag => ({ at: tag.index!, subject: tag[0] })),
+        ...(nameMatcher ? [...prefix.matchAll(nameMatcher)].map(name => ({
+          at: name.index!, subject: [...names].find(([known]) => known.toLowerCase() === name[0].toLowerCase())?.[1],
+        })) : []),
+      ].sort((a, b) => a.at - b.at).at(-1);
+      // If the phrase names someone else directly (even a nickname unknown to
+      // the cast), do not mistake their lip closure for this speaker's.
+      const apparent = /(?:^|,\s*)([A-Z][\p{L}\p{M}'’-]+(?: [A-Z][\p{L}\p{M}'’-]+)*)\s*(?:(?:keeps?|rests?|remains?)\s+(?:his|her|their)\s*)?$/u.exec(prefix.trim())?.[1];
+      const unknownActor = apparent && !/^(?:He|She|They|It|Then|After|Now|The)$/i.test(apparent);
+      if (explicit ? explicit.subject === speech[1] : !unknownActor) continue;
+    }
+    const punctuation = /^[.,;:!?]/.exec(body.slice(finish))?.[0] ?? '';
+    const at = finish + punctuation.length;
+    closures.push({ at, line: ' ' + speech[1] + ' closes their lips and listens silently.' + (/^\S/.test(body.slice(at)) ? ' ' : '') });
+  }
+  let amended = body;
+  for (const closure of closures.reverse()) amended = amended.slice(0, closure.at) + closure.line + amended.slice(closure.at);
+  const visibleCount = new Set(bindingsFromDefinitions(sections(prompt)[0]).filter(row => row.role === 'identity').map(row => row.subject)).size;
+  const prose = body.replace(/<d>[^<>]*<\/d>/g, '');
+  const alreadyListening = /\b(?:other(?: visible)? (?:characters?|subjects?|actors?|people|person)|listeners?|non[- ]speakers?|while|as the other)\b[^.!?\n]{0,100}\b(?:listen(?:s|ing)? silently|listen(?:s|ing)? with closed lips|remain(?:s|ing)? silent|silent(?:ly)?|lips closed|mouth closed|closed lips|closed mouth)\b/i.test(prose);
+  if (visibleCount > 1 && spoken.length && !alreadyListening) {
+    // Place this after the first visible speaker's completed action, so the
+    // native closure stays adjacent to its line and a repeat approval is stable.
+    const amendedSpeech = utterances(amended);
+    const firstIndex = amendedSpeech.findIndex(line => line[1].startsWith('<Subject '));
+    if (firstIndex >= 0) {
+      const first = amendedSpeech[firstIndex];
+      const finish = first.index! + first[0].length;
+      const after = amended.slice(finish, amendedSpeech[firstIndex + 1]?.index ?? amended.length).split(/\[Shot\s+\d+\]/i)[0];
+      // Never move into the next dialogue or cut if native prose omitted punctuation.
+      const firstAction = /^[\s.,;:]*[^.!?\n]+[.!?]/.exec(after)?.[0] ?? after.trimEnd();
+      const at = finish + firstAction.length;
+      const instruction = ' During each spoken line, other visible characters listen silently with closed lips.';
+      amended = amended.slice(0, at) + instruction + (/^\S/.test(amended.slice(at)) ? ' ' : '') + amended.slice(at);
+    }
+  }
+  if (visibleCount && !spoken.some(line => line[1].startsWith('<Subject '))) {
+    const silentLips = /\b(?:lips|mouths?)\b[^.!?\n]{0,40}\b(?:closed|sealed|shut)\b|\b(?:closed|sealed|shut)\s+(?:lips|mouths?)\b/i.test(prose);
+    if (!silentLips) amended = amended.replace(/(\[Shot\s+1\](?:\s*At\s+00:00(?:\.000)?,)?)/i, '$1 Visible characters remain silent, with lips gently closed.');
+  }
+  return prompt.slice(0, start) + amended + prompt.slice(end);
+}
+
+/** Assemble canonical bindings before displaying/approving Forge's original body. */
+export function prepareBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: number): string {
+  const prepared = closeVisibleSpeakers(checkedBoundPrompt(prompt, take, seconds, true));
+  // Recheck the exact final text after this deterministic addition.
+  checkedBoundPrompt(prepared, take, seconds, false);
+  return prepared;
+}
+
+/** Revalidate stored approved text; never change the text in the Studio handoff. */
+export function validateBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: number): void {
+  checkedBoundPrompt(prompt, take, seconds, false);
 }
