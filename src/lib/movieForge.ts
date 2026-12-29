@@ -128,7 +128,7 @@ export function sceneForgeRequest(m: MovieManifest, sceneId: string, s: SceneFor
       '', 'LOCKED DIRECTOR BINDINGS. Keep the Subject definitions below verbatim, one per line. Subject numbers are permanent, including gaps. Picture, Video, Audio and RefMod numbers refer to their own lanes. Never use <Reference N>. Settings and backgrounds are media, not cast.',
       'Subject definitions (copy exactly):', definitions,
       ...(retention ? ['Retention constraints:', retention] : []),
-      'Write the detailed description, camera, environment, soundscape and summary from the authored brief. Preserve its time of day, props, causality and ending. Do not invent a role, action or change that contradicts the brief. Use [Shot 1] and numbered internal cuts at MM:SS.mmm within this clip. An edit between clips is not an internal cut.',
+      'Write the detailed description, camera, environment, soundscape and summary from the authored brief. Preserve its time of day, props, causality and ending. Do not invent a role, action or change that contradicts the brief. Start detailed_description with one or two sentences of overall visual style only, followed by [Shot 1] without a timestamp. Put spoken clauses only inside their shot; number subsequent internal cuts at MM:SS.mmm within this clip. An edit between clips is not an internal cut.',
       ...(lines.length ? ['Insert these exact spoken clauses once each, in this order, only in detailed_description. Never quote them elsewhere:', ...lines] : ['No spoken lines for this scene.']),
     ].join('\n');
     return { request: { model: s.model, mode: 'REF2VA', brief, existing_definitions: definitions, duration: bound.seconds, shots: s.shots,
