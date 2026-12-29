@@ -47,9 +47,13 @@ New-Item -ItemType Directory -Path $copyDir | Out-Null
 $copy = Join-Path $copyDir 'outline-v4.movie.json'
 $before = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
 Copy-Item -LiteralPath $original -Destination $copy
-& $exe --isolated-test --test-project "$copy" --test-media-root "$media" `
-  --test-backend http://127.0.0.1:8791 --test-model '<exact H3 model name>'
-# Close the test window before comparing the files.
+$testArgs = @(
+  '--isolated-test', '--test-project', ('"{0}"' -f $copy),
+  '--test-media-root', ('"{0}"' -f $media),
+  '--test-backend', 'http://127.0.0.1:8791',
+  '--test-model', '"<exact H3 model name>"'
+)
+Start-Process -FilePath $exe -ArgumentList $testArgs -Wait
 if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne $before) {
   throw 'The original project changed.'
 }
@@ -57,9 +61,9 @@ if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne $before) {
 
 1. Check the **ISOLATED TEST MODE** banner and expand **WebView profile**. On a standard Windows installation the banner shows the exact roots. Tauri data is under `%APPDATA%\com.dasiwa.deas.isolated-test.<session>`, and WebView2 uses `%LOCALAPPDATA%\com.dasiwa.deas.isolated-test.<session>\webview`. The app creates both session roots afresh and refuses WebView2 environment overrides or policy keys that could override the data directory. Each launch starts with empty preferences. To resume in another launch, explicitly import the previous test copy.
 2. In Movie Maker, open **Saved movies** and select the imported copy. Its ID begins with `test-`, and its autosaves go to the session's localStorage. **Save** writes under the banner's data path in `movies\<test-id>.movie.json`. References are read from their original selected media directories. The project is the only file copied by the test mode. No model or engine files are copied. The banner's data path holds `deas-log.jsonl`, `media-index.sqlite3` and any `recent-generation-history.json` written by the test session. Credentials and downloads are unavailable in this mode.
-3. Check **Character identities → Read library**. The selected endpoint is used only for ComfyUI model inventory and live DaSiWa RefMod metadata. For an already approved scene, click **Prepare in Generate**. Movie Maker refreshes its live identity metadata before Studio accepts the saved approval. Review the prepared prompt and the ordered references. The **Run** button is disabled. Compare the original hash again and confirm that the selected backend's queue has no new job through its own operator console.
+3. Check **Character identities → Read library**. The selected endpoint is used only for ComfyUI model inventory (`GET /object_info`) and live DaSiWa RefMod metadata (`GET /dasiwa/refmods`). For an already approved scene, click **Prepare in Generate**. Movie Maker refreshes its live identity metadata before Studio accepts the saved approval. Review the prepared prompt and the ordered references. The **Run** button is disabled. Compare the original hash again and confirm that the selected backend's queue has no new job through its own operator console.
 4. For a Forge test with zero provider calls, add `--test-replay "<recorded Forge responses JSON>"`. The V4 regression's `.authors.json` is an example of the format. The replay matches the brief, duration and reference list against each recorded request, then passes the captured response through normal Movie Maker validation. Replays cannot make a missing or changed scene approve. Visual attachment upload is disabled. A stock DaSiWa backend offers no proof that Forge has separate provider configuration, model-memory lifecycle and queue ownership. Live Forge therefore reports a blocking diagnostic in this mode, even on a non-default loopback port. The local replay and live RefMod inventory can be verified independently.
-5. Exercise the negative cases in a separate launch. A profile path under the official `com.dasiwa.deas` or a linked file must fail at startup. A source excluded from the selected media directories must fail before import. Select no endpoint and verify no automatic connection. The app always rejects generation, cancellation and queue operations in test mode.
+5. Exercise the negative cases in a separate launch. A profile path under the official `com.dasiwa.deas` or a linked file must fail at startup. A source excluded from the selected media directories must fail before import. Select no endpoint and verify no automatic connection. For the WebView2 override negative case, set `WEBVIEW2_USER_DATA_FOLDER` in the launch shell to a scratch directory. The isolated executable must exit with its override diagnostic before starting a webview. Restore the shell variable after the check. The app always rejects generation, cancellation and queue operations in test mode.
 
 ## Run H3 against an isolated copy of the existing engine
 
