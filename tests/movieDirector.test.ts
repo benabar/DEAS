@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { movieDirectorTake } from '../src/lib/movieDirector.ts';
+import { directorInputs, movieDirectorTake, validateBoundPrompt } from '../src/lib/movieDirector.ts';
 import type { WizardVideoRef } from '../src/lib/wizards.ts';
 import { addScene, lockMovieLine, manifestProblem, newMovie, reviseItem, type MovieManifest, setMovieRefmods, setSceneInputs } from '../src/lib/movieManifest.ts';
 import { chainHandoff, chainOf } from '../src/lib/movieChainRun.ts';
-import { shotHandoff } from '../src/lib/movieSegments.ts';
+import { boundContext, boundReady, directorSeal, shotHandoff } from '../src/lib/movieSegments.ts';
 import { migrateMovieScript } from '../src/lib/movieScript.ts';
 import { applyPlan } from '../src/lib/movieStory.ts';
+import { v4, v4Cast, v4ForgeText, v4Media } from '../src/features/studio/movieOutlineV4.fixture.ts';
 
 const model = { name: 'h3.safetensors', path: '/models/h3.safetensors' };
 const make = () => {
@@ -147,7 +148,7 @@ test('RefMod membership is scoped per take and expanded member budgets fail clos
   assert.match(JSON.stringify(prepare(over)), /reference budget including RefMods/);
   const mods = Array.from({ length: 9 }, (_, n) => ({ ...mod, name: `test-${n}` }));
   assert.throws(() => setMovieRefmods(film, mods), /at most eight distinct/);
-  const legacy = setSceneInputs({ ...film, refmods: mods.slice(0, 8), items: film.items.map(item => ({ ...item, scripted: undefined })) },
+  const legacy = setSceneInputs({ ...film, cast: undefined, media: undefined, refmods: mods.slice(0, 8), items: film.items.map(item => ({ ...item, scripted: undefined })) },
     scene.id, { ...scene.inputs, refmods: mods.slice(8) });
   assert.match(JSON.stringify(prepare(legacy)), /refmodLimit/);
 });
@@ -239,4 +240,61 @@ test('each Ben, Elena and Testa stack contributes one video member only when its
     for (const line of lines) assert.equal(take.prompt.split(line.line).length - 1, 1);
     for (const name of names.filter(name => !active.includes(name))) assert.ok(!take.prompt.includes(name));
   }
+});
+
+const plannedV4 = () => applyPlan({
+  ...newMovie('fixture-v4', 'Coastal comedy'), cast: v4Cast,
+  media: v4Media.map(file => file.media === 'audio' ? { ...file, sourceDuration: file.characterId === 'a' ? 5 : 6.45 } : file),
+  identityRefmods: v4Cast.map(person => ({ name: person.refmods[0], kinds: ['video'], strength: 1, description: '' })),
+}, { lore: 'A day on the coast.', segments: v4.map(scene => ({
+  ...scene, continuous: false, inputs: scene.inputs.map(input => ({
+    media: v4Media[Number(input.media.slice(1)) - 1].path, role: 'reference' as const,
+  })),
+})) });
+
+test('automatic Forge rejects field mistakes reported in V4 before approval', () => {
+  const film = plannedV4();
+  const invalid = [
+    { scene: 7, edit: (text: string) => '```\n' + text + '\n```', error: /formatting/ },
+    { scene: 7, edit: (text: string) => text.replace('00:01.375', '00:09.000'), error: /internal shot times/ },
+    { scene: 7, edit: (text: string) => text.replace('<Subject 2> (S1) says', 'Beryl says'), error: /spoken line/ },
+    { scene: 9, edit: (text: string) => text.replace('<Picture 2>', '<Reference 1>'), error: /binding/ },
+    { scene: 10, edit: (text: string) => text.replace('<Subject 3> is', '<Subject 2> is'), error: /binding/ },
+    { scene: 11, edit: (text: string) => text.replace('A visual comedy with tight timing.', 'Réplique b numéro 12.'), error: /outside/ },
+    { scene: 11, edit: (text: string) => text.replace('Natural ambience', 'A shout from (S99). Natural ambience'), error: /speech ID/ },
+  ];
+  for (const { scene, edit, error } of invalid) {
+    const bound = boundContext(film, `seg-${scene + 1}`)!;
+    const prompt = v4ForgeText(scene);
+    assert.doesNotThrow(() => validateBoundPrompt(prompt, bound.take, bound.seconds));
+    assert.throws(() => validateBoundPrompt(edit(prompt), bound.take, bound.seconds), error);
+  }
+  assert.throws(() => directorInputs(film, { ...film.items.find(i => i.id === 'seg-10')!, activeCast: ['a'] }), /conflicts/);
+  const scene = film.items.find(i => i.id === 'seg-12')!;
+  const missing = { ...film, media: film.media!.filter(file => file.path !== '/fixture/b.wav') };
+  assert.throws(() => directorInputs(missing, scene), /one voice tile for Beryl/);
+  const ambiguous = { ...film, media: [...film.media!, { path: '/fixture/other.wav', media: 'audio' as const, characterId: 'b' }] };
+  assert.throws(() => directorInputs(ambiguous, scene), /one voice tile for Beryl/);
+});
+
+test('different plan choices control speech, shared seams and invalidation independently of the cast order', () => {
+  let film = plannedV4();
+  const a = film.items.find(i => i.id === 'seg-9')!;
+  const b = film.items.find(i => i.id === 'seg-12')!;
+  for (const [scene, index] of [[a, 8], [b, 11]] as const) {
+    const prompt = v4ForgeText(index), bound = boundContext(film, scene.id)!;
+    film = reviseItem(film, scene.id, { text: prompt, draft: scene.text, forged: true, forgedFrom: directorSeal(bound.basis, prompt) });
+  }
+  assert.ok(boundReady(film, film.items.find(i => i.id === a.id)!));
+  assert.ok(boundReady(film, film.items.find(i => i.id === b.id)!));
+  const noSpeech = reviseItem(film, b.id, { dialogue: [] });
+  assert.equal(boundContext(noSpeech, b.id)?.take.media.filter(row => row.type === 'audio').length, 0);
+  assert.ok(boundReady(noSpeech, noSpeech.items.find(i => i.id === a.id)!));
+  assert.equal(boundReady(noSpeech, noSpeech.items.find(i => i.id === b.id)!), false);
+  const joined = reviseItem(plannedV4(), 'seg-6', { continuous: true });
+  const first = boundContext(joined, 'seg-5')!, second = boundContext(joined, 'seg-6')!;
+  assert.deepEqual(first.take.media, second.take.media);
+  assert.match(first.take.prompt, /<Subject 1> \(S1\).*<d>/);
+  assert.match(second.take.prompt, /<Subject 2> \(S1\).*<d>/);
+  assert.deepEqual(second.take.refmods.map(mod => mod.name), ['identity-a', 'identity-b']);
 });

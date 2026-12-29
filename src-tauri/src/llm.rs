@@ -801,11 +801,27 @@ async fn http_json(
             builder = builder.bearer_auth(&config.api_key);
         }
         let mut response = builder.send().await.map_err(http_error)?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "LLM server returned HTTP {}",
-                response.status().as_u16()
-            ));
+        let status = response.status();
+        if !status.is_success() {
+            // Expose recognized provider codes without returning arbitrary text that can echo credentials.
+            let mut diagnostic = format!("LLM server returned HTTP {}", status.as_u16());
+            if response.content_length().is_some_and(|size| size <= 8192) {
+                if let Ok(bytes) = response.bytes().await {
+                    if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                        if let Some(detail) = match value["error"]["code"].as_str() {
+                            Some("insufficient_quota") => Some("provider quota exhausted"),
+                            Some("rate_limit_exceeded") => Some("provider rate limit exceeded"),
+                            Some("context_length_exceeded") => Some("model context length exceeded"),
+                            Some("invalid_request_error") => Some("provider rejected the request format"),
+                            _ => None,
+                        } {
+                            diagnostic.push_str(": ");
+                            diagnostic.push_str(detail);
+                        }
+                    }
+                }
+            }
+            return Err(diagnostic);
         }
         if response
             .content_length()
@@ -1416,10 +1432,13 @@ pub async fn native_forge(
                 crate::forge::message::report_canvas_failure("h3");
                 return;
             }
+            let detail = e.split_ascii_whitespace().next().filter(|word| {
+                word.len() == 3 && word.bytes().all(|b| b.is_ascii_digit())
+            }).map_or_else(|| e.to_owned(), |status| format!("HTTP {status}"));
             crate::logs::push(
                 crate::logs::Source::Deas,
                 &format!(
-                    "{}: Prompt Forge {route}{correlation}: {e}",
+                    "{}: Prompt Forge {route}{correlation}: {detail}",
                     if (route == "people" && e.ends_with("People detection cancelled"))
                         || e == "Prompt Forge cancelled"
                     {
@@ -1780,13 +1799,16 @@ pub(crate) async fn forge(
             status.as_u16()
         ))
     } else {
-        Err(format!(
-            "{} {}",
-            status.as_u16(),
-            value["message"].as_str().unwrap_or("")
-        )
-        .trim()
-        .into())
+        let mut detail = value["message"].as_str()
+            .or_else(|| value["error"]["message"].as_str())
+            .or_else(|| value["error"].as_str())
+            .unwrap_or("").to_owned();
+        if let Some(key) = body["settings"]["openai_api_key"].as_str().filter(|key| !key.is_empty()) {
+            detail = detail.replace(key, "[redacted]");
+        }
+        let detail = detail.split_whitespace().collect::<Vec<_>>().join(" ");
+        let detail: String = detail.chars().take(800).collect();
+        Err(format!("{} {detail}", status.as_u16()).trim().into())
     }
 }
 #[cfg(test)]

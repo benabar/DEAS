@@ -1,3 +1,4 @@
+import { boundDirector, validateBoundPrompt } from './movieDirector';
 import { protectsScene } from './movieManifest.ts';
 /**
  * Movie Maker scene prompts through Prompt Forge (UX-22d7c): the planner decides the story, the scenes and which media go where; the
@@ -14,7 +15,7 @@ import { isSceneFamily, sceneFamily, type MovieItem, type MovieManifest, type Sc
 import { singsIn, songSpan, sungIn, sungLines } from './movieSong';
 import { songMode } from './movieManifest';
 import { fingerprint } from './movieOutlineRewrite';
-import { songTag, takeRefmods } from './movieSegments';
+import { approvedBoundPrompt, boundContext, directorSeal, songTag, takeRefmods } from './movieSegments';
 import { forgeLabels, forgeReferences, h3ForgeContext, type VideoRef } from '../features/studio/ReferencesPanel';
 
 /** The writer a scene family's prompts come from (`null`: none yet; the planner's text is used). */
@@ -44,6 +45,7 @@ const beforeForge = (scene: MovieItem): MovieItem => scene.draft === undefined ?
 export const isH3Prompt = (text: string): boolean => /^[ \t]*(subject_definitions|detailed_description|integrated_multimodal_description):/m.test(text);
 /** Everything the Director is told about a scene, as a fingerprint: another length, medium, neighbour or sung word gives another one. */
 export function forgePrint(m: MovieManifest, sceneId: string): string | undefined {
+  if (m.items.some(scene => scene.id === sceneId && boundDirector(m, scene))) return boundContext(m, sceneId)?.basis;
   const r = sceneForgeRequest(m, sceneId, { model: '', detail: 0, creativity: '', shots: '', seePictures: false, canvas: { width: 0, height: 0 }, toSrc: p => p });
   if ('blocked' in r) return undefined;
   const { mode, brief, references, cast } = r.request;
@@ -53,12 +55,22 @@ export function forgePrint(m: MovieManifest, sceneId: string): string | undefine
 export function needsForge(m: MovieManifest, sceneId: string): boolean {
   const scene = m.items.find(i => i.id === sceneId && i.kind === 'segment');
   if (!scene || protectsScene(scene) || sceneFamily(m, scene) || !scene.text.trim()) return false;
+  if (boundDirector(m, scene)) {
+    try { approvedBoundPrompt(scene, boundContext(m, sceneId)!); return false; }
+    catch { return true; }
+  }
   if (scene.forged) return scene.draft !== undefined && forgePrint(m, sceneId) !== scene.forgedFrom;
   return !isH3Prompt(scene.text);
 }
 /** What a prompt from the Forge changes on its scene. */
-export function forgedPatch(m: MovieManifest, sceneId: string, prompt: string): Pick<MovieItem, 'text' | 'forged' | 'draft' | 'forgedFrom'> {
-  const scene = m.items.find(i => i.id === sceneId), print = scene && !sceneFamily(m, scene) ? forgePrint(m, sceneId) : undefined;
+export function forgedPatch(m: MovieManifest, sceneId: string, prompt: string): Pick<MovieItem, 'text' | 'forged' | 'draft' | 'forgedFrom' | 'directorIssue'> {
+  const scene = m.items.find(i => i.id === sceneId);
+  if (scene && boundDirector(m, scene)) {
+    const bound = boundContext(m, sceneId)!;
+    validateBoundPrompt(prompt, bound.take, bound.seconds);
+    return { text: prompt, forged: true, draft: beforeForge(scene).text, forgedFrom: directorSeal(bound.basis, prompt), directorIssue: undefined };
+  }
+  const print = scene && !sceneFamily(m, scene) ? forgePrint(m, sceneId) : undefined;
   return { text: prompt, forged: true, ...(scene && print ? { draft: beforeForge(scene).text, forgedFrom: print } : { draft: undefined, forgedFrom: undefined }) };
 }
 /** What the writer is told about the song in a scene of a music video. */
@@ -85,9 +97,9 @@ export function sceneBrief(m: MovieManifest, scene: MovieItem): string {
   const parts = [scene.text.trim()];
   if (prev && scene.continuous) parts.push(`This shot continues the previous shot seamlessly, in the same take${prev.exit?.trim() ? `, from: ${prev.exit.trim()}` : ''}.`);
   if (scene.entry?.trim()) parts.push(`At the start: ${scene.entry.trim()}`);
-  for (const d of scene.dialogue ?? []) parts.push(`${d.speaker} says: "${d.line}"${d.delivery ? ` (${d.delivery})` : ''}.`);
+  for (const d of boundDirector(m, scene) ? [] : scene.dialogue ?? []) parts.push(`${d.speaker} says: "${d.line}"${d.delivery ? ` (${d.delivery})` : ''}.`);
   if (scene.exit?.trim()) parts.push(`At the end: ${scene.exit.trim()}`);
-  takeRefmods(m, [scene]).forEach((r, n) => parts.push(`<RefMod ${n + 1}> is a further reference${r.kinds?.length ? ` (${r.kinds.join(' and ')})` : ''} that is given to the video model besides the listed ones${r.description.trim() ? `: ${r.description.trim()}` : ''}. ${r.kinds?.length && !r.kinds.includes('image') ? 'Give it its own line in subject_definitions and retention_analysis' : 'It shows what a subject looks like: cite it inside that subject\'s definition ("<Subject 1> is ..., whose look comes from <RefMod ' + (n + 1) + '>"), and say in retention_analysis that this look is kept in every shot'}. Name it by exactly this tag, never by another number.`));
+  (boundDirector(m, scene) ? [] : takeRefmods(m, [scene])).forEach((r, n) => parts.push(`<RefMod ${n + 1}> is a further reference${r.kinds?.length ? ` (${r.kinds.join(' and ')})` : ''} that is given to the video model besides the listed ones${r.description.trim() ? `: ${r.description.trim()}` : ''}. ${r.kinds?.length && !r.kinds.includes('image') ? 'Give it its own line in subject_definitions and retention_analysis' : 'It shows what a subject looks like: cite it inside that subject\'s definition ("<Subject 1> is ..., whose look comes from <RefMod ' + (n + 1) + '>"), and say in retention_analysis that this look is kept in every shot'}. Name it by exactly this tag, never by another number.`));
   if (songMode(m)) parts.push(songBrief(m, scene));
   return parts.filter(Boolean).join('\n');
 }
@@ -104,6 +116,24 @@ export function sceneForgeRequest(m: MovieManifest, sceneId: string, s: SceneFor
   if (sceneWriter(family) !== 'h3') return { blocked: 'noWriter' };
   let brief = sceneBrief(m, scene);
   if (!scene.text.trim()) return { blocked: 'noText' };
+  if (boundDirector(m, scene)) {
+    const bound = boundContext(m, sceneId)!;
+    const refs = (bound.refs ?? []).map(ref => asRef(ref, s.toSrc));
+    const references = forgeReferences(refs, 'REF2VA', s.inputRoot, s.outputRoot)
+      .map(({ path, local, ...row }) => s.seePictures && row.kind === 'image' ? { ...row, path, local } : row);
+    const definitions = bound.take.prompt.split('\n\nsummary:')[0].replace(/^subject_definitions:\n/, '');
+    const lines = [...bound.take.prompt.matchAll(/(?:<Subject \d+>|Off-screen voice of [^<\n]+?|Voice-over) \(S\d+\)[^<>\n]*<d>[^<>]*<\/d>/g)].map(match => match[0]);
+    const retention = bound.take.prompt.match(/retention_analysis:\n([\s\S]*?)\n\ndetailed_description:/)?.[1];
+    brief += [
+      '', 'LOCKED DIRECTOR BINDINGS. Keep the Subject definitions below verbatim, one per line. Subject numbers are permanent, including gaps. Picture, Video, Audio and RefMod numbers refer to their own lanes. Never use <Reference N>. Settings and backgrounds are media, not cast.',
+      'Subject definitions (copy exactly):', definitions,
+      ...(retention ? ['Retention constraints:', retention] : []),
+      'Write the detailed description, camera, environment, soundscape and summary from the authored brief. Preserve its time of day, props, causality and ending. Do not invent a role, action or change that contradicts the brief. Use [Shot 1] and numbered internal cuts at MM:SS.mmm within this clip. An edit between clips is not an internal cut.',
+      ...(lines.length ? ['Insert these exact spoken clauses once each, in this order, only in detailed_description. Never quote them elsewhere:', ...lines] : ['No spoken lines for this scene.']),
+    ].join('\n');
+    return { request: { model: s.model, mode: 'REF2VA', brief, duration: bound.seconds, shots: s.shots,
+      detail: s.detail, creativity: s.creativity, references, easy: false, see_pictures: s.seePictures } };
+  }
   const v = scene.inputs ?? {};
   const refs = (v.refs ?? []).map(r => asRef(r, s.toSrc));
   // The scene's part of the song goes with the references, as it will when the scene is made.
@@ -172,12 +202,21 @@ export function ltxForgeRequest(m: MovieManifest, sceneId: string, s: SceneForge
 }
 
 /** A scene's Prompt Forge write, whichever writer its model has; `run` does the call. */
-export function sceneForgeJob(m: MovieManifest, sceneId: string, s: SceneForgeSettings): { run: (endpoint: string, root: string, requestId: string) => Promise<H3Result> } | { blocked: 'noScene' | 'noText' | 'noWriter' } {
+export function sceneForgeJob(m: MovieManifest, sceneId: string, s: SceneForgeSettings): { run: (endpoint: string, root: string, requestId: string) => Promise<H3Result> } | { blocked: 'noScene' | 'noText' | 'noWriter' | 'binding'; detail?: string } {
   const scene = m.items.find(i => i.id === sceneId);
   if (scene && protectsScene(scene)) return { blocked: 'noWriter' };
   if (!scene || !sceneFamily(m, scene)) {
-    const r = sceneForgeRequest(m, sceneId, s);
-    return 'blocked' in r ? r : { run: (endpoint, root, id) => forgeScene(endpoint, root, r.request, id) };
+    try {
+      const bound = scene && boundDirector(m, scene) ? boundContext(m, sceneId) : undefined;
+      const r = sceneForgeRequest(m, sceneId, s);
+      if ('blocked' in r) return r;
+      if (!bound) return { run: (endpoint, root, id) => forgeScene(endpoint, root, r.request, id) };
+      return { run: async (endpoint, root, id) => {
+        const output = await forgeH3(endpoint, root, { ...r.request, request_id: id });
+        validateBoundPrompt(output.simple_prompt ?? '', bound.take, bound.seconds);
+        return output;
+      } };
+    } catch (e) { return { blocked: 'binding', detail: e instanceof Error ? e.message : String(e) }; }
   }
   const r = ltxForgeRequest(m, sceneId, s);
   if ('blocked' in r) return r;

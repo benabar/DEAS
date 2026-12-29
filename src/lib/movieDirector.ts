@@ -1,5 +1,5 @@
 import { applyRefPrefill } from './h3Prompt.ts';
-import { MOVIE_LIMITS, mediaRoleText, sceneLoras, type MovieItem, type MovieManifest } from './movieManifest.ts';
+import { MOVIE_LIMITS, mediaRoleText, sceneLoras, sceneFamily, songMode, hasMovieCast, movieCast, mediaRef, type MovieItem, type MovieManifest, type SceneRefMod } from './movieManifest.ts';
 import { scriptShotsOf } from './movieScript.ts';
 import type { WizardHandoff } from './wizards.ts';
 
@@ -43,14 +43,15 @@ export function directorSpeakers(owners: Iterable<string>): Map<string, string> 
  * chain's shared refs, while each step cites only its own active identities. */
 export function movieDirectorTake(
   movie: MovieManifest, scene: MovieItem, takes: readonly MovieItem[],
-  refs: WizardHandoff['videoRefs'], mods: WizardHandoff['refmods'], effectiveSeconds: number,
+  refs: WizardHandoff['videoRefs'], mods: WizardHandoff['refmods'], effectiveSeconds: number, projectSubjects = false,
 ): MovieDirectorTake | undefined {
   if (!scene.scripted) return;
   const require = (condition: unknown, message: string) => {
     if (!condition) throw new Error(message);
   };
-  const modOwners = new Map((movie.cast ?? []).flatMap(person => (person.refmods ?? []).map(name => [name, person.id] as const)));
-  const cast = new Map(movie.cast?.map(person => [person.id, person.name]));
+  const identities = movieCast(movie);
+  const modOwners = new Map(identities.flatMap(person => (person.refmods ?? []).map(name => [name, person.id] as const)));
+  const cast = new Map(identities.map(person => [person.id, person.name]));
   const pool = new Map(movie.media?.map(file => [file.path, file]));
   const owners = new Map(movie.media?.map(file => [file.path, file.characterId]));
   const shots = scriptShotsOf(scene), activeRefs = scene.inputs?.refs ?? [];
@@ -118,7 +119,8 @@ export function movieDirectorTake(
     'Shot times must increase from zero and stay within the take, in whole milliseconds.');
 
   const actors = [...cast.keys()].filter(id => active.has(id));
-  const subject = (id: string) => `<Subject ${actors.indexOf(id) + 1}>`;
+  const numbering = projectSubjects ? [...cast.keys()] : actors;
+  const subject = (id: string) => `<Subject ${numbering.indexOf(id) + 1}>`;
   const speakers = directorSpeakers(lines.map(line => voiceKey(line.characterId)));
   const triggers = sceneLoras(movie, takes[0]).flatMap(lora => lora.trigger?.trim() ? [lora.trigger.trim()] : []);
   const named = new Set([...actors, ...lines.flatMap(line => line.characterId ?? [])]);
@@ -172,4 +174,135 @@ export function movieDirectorTake(
     `[reference generation${voices.size ? ' + audio reference' : ''}] ${shots[0].action.trim()}`, retention, 'Natural ambience and action sounds.');
   require(Array.from(prompt).length <= 7000, 'The compiled H3 prompt exceeds 7,000 characters.');
   return { prompt, media, refmods, refmodKinds };
+}
+
+/** Existing manually structured scenes retain their authored workflow. A cast opts an H3 film into bound Forge. */
+export const boundDirector = (movie: MovieManifest, scene: MovieItem) =>
+  scene.kind === 'segment' && !scene.scripted && !sceneFamily(movie, scene) && !songMode(movie) && hasMovieCast(movie);
+
+export function directorInputs(movie: MovieManifest, scene: MovieItem): { scene: MovieItem; mods: SceneRefMod[] } {
+  const people = movieCast(movie), pool = movie.media ?? [];
+  if (scene.inputs?.first || scene.inputs?.last || scene.inputs?.source) {
+    throw new Error('A cast-bound REF2VA scene needs references. Change the frame or source role on its media tile.');
+  }
+  const owner = new Map(pool.map(file => [file.path, file.characterId]));
+  const names = new Map(people.map(person => [person.id, person.name]));
+  const speakerKey = (name: string) => name.normalize('NFC').trim().toLowerCase();
+  const lines = (scene.dialogue ?? []).map((line, n) => {
+    const matches = people.filter(person => speakerKey(person.name) === speakerKey(line.speaker));
+    const id = line.characterId ?? (matches.length === 1 ? matches[0].id : undefined);
+    if ((!line.voiceover && !id) || (id && (!names.has(id) || speakerKey(names.get(id)!) !== speakerKey(line.speaker)))) {
+      throw new Error(`Dialogue line ${n + 1} needs an unambiguous permanent speaker identity.`);
+    }
+    return { ...line, id: line.id ?? `line-${n + 1}`, characterId: id };
+  });
+  const selected = scene.inputs?.refs ?? [];
+  for (const ref of selected) {
+    const file = pool.find(file => file.path === ref.path);
+    if (!file || file.media !== ref.media) throw new Error('A scene reference is missing from its media tiles or has changed kind.');
+  }
+  const pictured = selected.filter(ref => ref.media !== 'audio').flatMap(ref => owner.get(ref.path) ?? []);
+  const speakers = new Set(lines.flatMap(line => !line.voiceover && line.characterId ? [line.characterId] : []));
+  const active = new Set([...(scene.activeCast ?? pictured), ...speakers]);
+  if ([...active].some(id => !names.has(id)) || (scene.activeCast && [...pictured, ...speakers].some(id => !scene.activeCast!.includes(id)))) {
+    throw new Error('The active cast conflicts with a character reference tile.');
+  }
+  const speaking = new Set(lines.flatMap(line => line.characterId ?? []));
+  const refs = selected.filter(ref => {
+    if (ref.media !== 'audio') return true;
+    const id = owner.get(ref.path);
+    if (!id) throw new Error('Assign the selected voice reference to a character on its tile.');
+    return speaking.has(id);
+  });
+  for (const person of people) {
+    if (!active.has(person.id) || person.refmods?.length || pictured.includes(person.id)) continue;
+    const visuals = pool.filter(file => file.characterId === person.id && file.media !== 'audio');
+    if (visuals.length !== 1) throw new Error(`Choose one visual reference tile or a RefMod for ${person.name}.`);
+    refs.push(mediaRef(visuals[0]));
+  }
+  for (const id of speaking) {
+    const local = refs.filter(ref => ref.media === 'audio' && owner.get(ref.path) === id);
+    if (local.length > 1) throw new Error(`Multiple voice tiles are selected for ${names.get(id)}.`);
+    if (local.length) continue;
+    const available = pool.filter(file => file.media === 'audio' && file.characterId === id);
+    if (available.length === 1) refs.push(mediaRef(available[0]));
+    else if (speakers.has(id) || available.length > 1) throw new Error(`Choose one voice tile for ${names.get(id)}.`);
+  }
+  const stable = refs.map(ref => {
+    const file = pool.find(file => file.path === ref.path);
+    const duration = ref.media === 'image' ? undefined : file?.sourceDuration ?? ref.sourceDuration;
+    return duration === undefined ? ref : { ...ref, sourceDuration: duration };
+  }).sort((a, b) => ['image','video','audio'].indexOf(a.media) - ['image','video','audio'].indexOf(b.media));
+  const known = movie.identityRefmods ?? [...scene.inputs?.refmods ?? [], ...movie.refmods ?? []];
+  const owners = new Map(people.flatMap(person => (person.refmods ?? []).map(name => [name, person.id] as const)));
+  for (const r of [...(scene.inputs?.refmods ?? []), ...(movie.refmods ?? [])]) {
+    if (!owners.has(r.name)) throw new Error('Link the selected RefMod to a permanent character identity before forging.');
+  }
+  const mods = people.filter(person => active.has(person.id)).flatMap(person => (person.refmods ?? []).map(name => {
+    const row = known.find(entry => entry.name === name);
+    if (!row?.kinds?.length) throw new Error(`RefMod for ${person.name} is absent from the live library or has no readable kinds.`);
+    const setting = scene.inputs?.refmods?.find(entry => entry.name === name) ?? movie.refmods?.find(entry => entry.name === name);
+    return setting ? { ...setting, kinds: row.kinds } : row;
+  }));
+  return { scene: { ...scene, scripted: true, draft: undefined, text: scene.draft ?? scene.text,
+    inputs: { refs: stable, refmods: mods }, dialogue: lines,
+    scriptShots: scene.scriptShots ?? [{ id: 'opening', at: 0, characters: [...active], action: scene.draft ?? scene.text }] }, mods };
+}
+
+const h3Sections = ['subject_definitions', 'summary', 'retention_analysis', 'detailed_description', 'overall_soundscape', 'non_diegetic_music'];
+function sections(text: string) {
+  const matches = [...text.matchAll(/^([a-z_]+):[ \t]*(?:\r?\n)?/gm)].filter(match => h3Sections.includes(match[1]));
+  if (matches[0]?.index !== 0 || matches.map(match => match[1]).join() !== h3Sections.join()) {
+    throw new Error('Prompt Forge must return the six ordered Director sections.');
+  }
+  return matches.map((match, n) => text.slice(match.index + match[0].length, matches[n + 1]?.index ?? text.length).trim());
+}
+const utterances = (text: string) => [...text.matchAll(/(<Subject \d+>|Off-screen voice of [^<\n]+?|Voice-over) \((S\d+)\)[^<>\n]*?<d>([^<>]*)<\/d>/g)];
+const cleanWords = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+
+/** Validate Forge's authored text in place. The approved string is sent verbatim. */
+export function validateBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: number): void {
+  if (Array.from(prompt).length > 7000 || /(?:```|~~~|===SEGMENT:)/i.test(prompt)) throw new Error('Prompt Forge returned an oversized prompt or leftover formatting markers.');
+  const fields = sections(prompt), expected = sections(take.prompt);
+  if (fields.some(value => !value)) throw new Error('Prompt Forge left a Director section empty.');
+  const definitions = new Set(fields[0].split(/\r?\n/).map(line => line.trim()));
+  const required = expected[0].split('\n');
+  if (definitions.size !== required.length || required.some(line => !definitions.has(line))) {
+    throw new Error('Prompt Forge changed a Subject, reference or speaker binding in subject_definitions.');
+  }
+  const allowed = new Set(take.prompt.match(/<(?:Subject|Picture|Video|Audio|RefMod) \d+>/g) ?? []);
+  take.refmods.forEach(row => allowed.add(`<RefMod ${row.slot}>`));
+  for (const tag of prompt.match(/<[^<>\n]*>/g) ?? []) {
+    if (tag !== '<d>' && tag !== '</d>' && !allowed.has(tag)) throw new Error(`Prompt Forge used an unknown or inactive Director alias ${tag.slice(0, 60)}.`);
+  }
+  const known = utterances(expected[3]), written = utterances(fields[3]);
+  const speakerIds = new Set(known.map(line => line[2]));
+  if ((prompt.match(/\(S\d+\)/g) ?? []).some(id => !speakerIds.has(id.slice(1, -1)))) {
+    throw new Error('Prompt Forge used an unknown speech ID.');
+  }
+  const tags = prompt.match(/<\/?d>/g)?.length ?? 0;
+  if (tags !== known.length * 2 || written.length !== known.length || known.some((line, n) => line[1] !== written[n][1] ||
+    line[2] !== written[n][2] || line[3] !== written[n][3])) throw new Error('Prompt Forge changed, duplicated or left a spoken line without its approved Subject and speech ID.');
+  const outside = cleanWords(prompt.replace(/<d>[^<>]*<\/d>/g, ''));
+  for (const line of known) {
+    const words = cleanWords(line[3].replace(/^\[[^\]]+\]\s*/, ''));
+    const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(String.raw`(?<![\p{L}\p{N}])${escaped}(?![\p{L}\p{N}])`, 'iu').test(outside)) {
+      throw new Error('Prompt Forge repeated a spoken line outside its dialogue tag.');
+    }
+  }
+  const cuts = (text: string) => [...text.matchAll(/\[Shot\s+(\d+)\]\s*(?:At\s+(\d+):(\d+(?:\.\d+)?))?/gi)];
+  const shots = cuts(fields[3]), lockedCuts = cuts(expected[3]);
+  let previous = 0;
+  if (!shots.length || shots[0].index !== 0 || shots.some((shot, n) => {
+    const time = shot[2] === undefined ? 0 : Number(shot[2]) * 60 + Number(shot[3]);
+    const invalid = Number(shot[1]) !== n + 1 || (n ? time <= previous || time >= seconds : time !== 0);
+    previous = time;
+    return invalid;
+  })) throw new Error('Prompt Forge returned missing, unordered or out-of-range internal shot times.');
+  if (lockedCuts.length > 1 && (shots.length !== lockedCuts.length || lockedCuts.some((shot, n) => {
+    const dialogueAt = (text: string, marks: typeof shots) => utterances(text.slice(marks[n].index, marks[n + 1]?.index)).map(line => line[0]);
+    return shot[2] !== shots[n][2] || shot[3] !== shots[n][3] ||
+      JSON.stringify(dialogueAt(expected[3], lockedCuts)) !== JSON.stringify(dialogueAt(fields[3], shots));
+  }))) throw new Error('Prompt Forge changed a locked internal shot time or moved its dialogue.');
 }

@@ -76,6 +76,10 @@ export async function requestScene(root: string, model: LlmModelRef, c: SceneCon
     const prompt = attempt === 0 ? r.user : `${r.user}\n\nYour previous answer could not be used: ${last.errors.join(' ')} Answer again with the JSON object only.`;
     const text = await ask(root, { model: { id: model.id, provider: model.provider }, system: r.system, prompt, maxTokens: r.maxTokens, temperature: 0.5, contextTokens: context, json: true }, requestId);
     last = parseScene(text, r.promptMax);
+    if (last.scene && c.identities?.length &&
+      (!last.scene.activeCast || last.scene.activeCast.some(id => !c.identities?.some(person => person.id === id)))) {
+      last = { errors: ['Return activeCast with the permanent IDs of the visible characters, or [] when the scene has only scenery.'] };
+    }
     if (last.scene) return last;
   }
   note('plan-invalid');

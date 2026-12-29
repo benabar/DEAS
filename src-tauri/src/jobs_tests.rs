@@ -10139,11 +10139,21 @@ async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering
             altered["movieApproval"].as_object_mut().unwrap().remove("refmodKinds");
             assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
         }
+        let approved_media = intent["movieApproval"]["media"].as_array().unwrap().clone();
         let post = capture_h3_prompt_post(intent).await;
         let timeline: Value = serde_json::from_str(post["prompt"]["D"]["inputs"]["timeline_data"].as_str().unwrap()).unwrap();
         let actual: Vec<_> = timeline["refmods"].as_array().into_iter().flatten().map(|r| &r["name"]).collect();
         let expected: Vec<_> = mods.as_array().unwrap().iter().map(|r| &r["name"]).collect();
         assert_eq!(actual, expected);
+        let items = timeline["items"].as_array().unwrap();
+        assert_eq!(items.len(), approved_media.len());
+        for (row, approved) in items.iter().zip(approved_media.iter()) {
+            assert_eq!(row["value"], approved["file"]);
+            assert_eq!(row["type"], approved["type"]);
+            assert_eq!(row["slot"], approved["slot"]);
+            assert_eq!(row["trim_start"], approved["trimStart"]);
+            assert_eq!(row["trim_end"], approved["trimEnd"]);
+        }
         assert_eq!(
             post["prompt"]["D"]["inputs"]["prompt"].as_str().unwrap().as_bytes(),
             approved.as_str().unwrap().as_bytes()
@@ -10239,4 +10249,81 @@ fn movie_director_native_refmod_budget_matches_frontend_cases() {
         assert_eq!(approved_refmod_entries(&approval).is_ok(), case["accepted"] == true, "{}", case["case"]);
         assert!(crate::jobs_video::validate_h3_media(&approval["media"], true, false).is_ok(), "{}", case["case"]);
     }
+}
+
+#[tokio::test]
+async fn movie_director_v4_native_authoring_and_store_replay() {
+    use std::path::PathBuf;
+
+    // Produced by the actual Make the plan UI test. All traffic stays on this fixture server.
+    let Some(path) = std::env::var_os("DEAS_MOVIE_V4_CAPTURE") else { return };
+    let path = PathBuf::from(path);
+    let sibling = |suffix: &str| {
+        let mut file = path.clone().into_os_string();
+        file.push(suffix);
+        PathBuf::from(file)
+    };
+    let bytes = std::fs::read(sibling(".authors.json")).expect("V4 UI authors capture");
+    let evidence: Value = serde_json::from_slice(&bytes).unwrap();
+    let planner = evidence["planner"].as_array().unwrap().clone();
+    let forge = evidence["forge"].as_array().unwrap().clone();
+    assert!(planner.len() >= 13);
+    assert_eq!(forge.len(), 13);
+    let writers = planner.clone();
+    let prompts = forge.clone();
+    let mut next_writer = 0;
+    let mut next_forge = 0;
+    let (base, task) = server(move |path, mut body| match path.as_str() {
+        "GET /comfy/api/tags HTTP/1.1" => (200, json!({"models":[{"name":"fixture.gguf"}]}).to_string()),
+        "POST /comfy/api/chat HTTP/1.1" => {
+            let call = &writers[next_writer];
+            next_writer += 1;
+            assert_eq!(body["messages"][0]["content"], call["request"]["system"]);
+            assert_eq!(body["messages"][1]["content"], call["request"]["prompt"]);
+            (200, json!({"message":{"role":"assistant","content":call["text"]},"done":true}).to_string())
+        }
+        "POST /comfy/dasiwa/h3/forge HTTP/1.1" => {
+            let call = &prompts[next_forge];
+            next_forge += 1;
+            body.as_object_mut().unwrap().remove("settings");
+            assert_eq!(body, call["body"], "Forge request after native preparation");
+            (call["status"].as_u64().unwrap() as u16, call["response"].to_string())
+        }
+        _ => panic!("unexpected authoring fixture request: {path}"),
+    }).await;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let root_str = root.to_str().unwrap();
+    crate::llm::write(root, crate::llm::LlmConfig {
+        provider: crate::llm::Provider::Ollama,
+        base_url: base.clone(),
+        api_key: String::new(),
+    }).unwrap();
+    for call in &planner {
+        let mut request = call["request"].clone();
+        request["model"]["provider"] = json!("ollama");
+        let result = crate::llm::native_llm_generate(root_str.into(), serde_json::from_value(request).unwrap(), None)
+            .await.expect("local planner transport");
+        assert_eq!(result.text, call["text"].as_str().unwrap());
+    }
+    for (index, call) in forge.iter().enumerate() {
+        let result = crate::llm::native_forge(
+            base.clone(), root_str.to_owned(), "h3".into(), call["body"].clone(),
+        ).await;
+        if index == 8 {
+            assert_eq!(result.unwrap_err(), format!("422 {}", call["response"]["message"].as_str().unwrap()));
+        } else {
+            assert_eq!(result.unwrap(), call["response"]);
+        }
+    }
+    let complete = std::fs::read_to_string(sibling(".manifest")).unwrap();
+    for (text, expected) in [(evidence["partial"].as_str().unwrap(), 11), (&complete, 12)] {
+        let id = crate::movie_store::save(root, text).expect("native Movie Maker save");
+        let opened = crate::movie_store::open(root, &id).expect("native Movie Maker reopen");
+        assert_eq!(opened.as_bytes(), text.as_bytes());
+        let manifest: Value = serde_json::from_str(&opened).unwrap();
+        assert_eq!(manifest["items"].as_array().unwrap().iter().filter(|item| item["forged"] == true).count(), expected);
+    }
+    task.abort();
+    println!("V4 native fixture: {} planner calls, {} Forge calls including 422, 2 byte-exact save/open roundtrips", planner.len(), forge.len());
 }

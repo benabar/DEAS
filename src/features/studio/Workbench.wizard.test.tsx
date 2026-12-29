@@ -6,7 +6,7 @@ import { Workbench } from './Workbench';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { checkRecipePrerequisites } from '../../lib/recipePrerequisites';
 import { scanModels } from '../../lib/models';
-import { loadDiagnosticJobOutput, pollWorkbench, readCurrentWorkbench, readH3Session, runWorkbenchJob, stopWorkbench, stopWorkbenchJob, uploadInput, uploadMask, waitForWorkbenchJob } from '../../lib/jobs';
+import { checkMusicSource, readRefMods, loadDiagnosticJobOutput, pollWorkbench, readCurrentWorkbench, readH3Session, runWorkbenchJob, stopWorkbench, stopWorkbenchJob, uploadInput, uploadMask, waitForWorkbenchJob } from '../../lib/jobs';
 import type { WizardHandoff } from '../../lib/wizards';
 
 import { useState } from 'react';
@@ -1414,3 +1414,140 @@ test('Movie Maker approves authored dialogue and sends the reordered screenplay 
     writeFileSync(capture,JSON.stringify(sent));
   }
 },30000);
+
+test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 scenes from Studio', async () => {
+  const { v4, v4Cast, v4Media, v4ForgeText } = await import('./movieOutlineV4.fixture');
+  const { props, view } = await videoWorkbench();
+  view.unmount();
+  vi.mocked(readRefMods).mockResolvedValue(v4Cast.map(person => ({ name: person.refmods[0], kinds: ['video'], description: '' })));
+  vi.mocked(checkMusicSource).mockImplementation(async path => ({ seconds: path.endsWith('a.wav') ? 5 : 6.45, sampleRate: 48000, channels: 1, pcmBytes: 240000 }));
+  let saved = '', calls: number[] = [], prepared: WizardHandoff[] = [];
+  const planner: { request: unknown; text: string }[] = [];
+  const forge: { body: unknown; status: number; response: object }[] = [];
+  let outlineCalls = 0;
+  const submissions: VideoIntentV1[] = [];
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const a = args as Record<string, any>;
+    switch (command) {
+      case 'native_movie_list': return { movies: saved ? [{ id: 'outline-review', title: 'V4 fixture', items: 15, targetSeconds: 90, updated: 1 }] : [], damaged: 0 };
+      case 'native_movie_save': saved = a.manifest; return 'outline-review';
+      case 'native_movie_open': return saved;
+      case 'native_movie_check': return { missing: [], checked: 13, truncated: false };
+      case 'native_movie_keep_draft': return 'outline-review';
+      case 'native_logs_movie_notice': return null;
+      case 'native_llm_models': return { models: [{ id: 'fixture.gguf', provider: 'local', name: 'Fixture writer' }], warnings: [] };
+      case 'native_llm_generate': {
+        const { system, prompt } = a.request;
+        expect(prompt).not.toContain('/fixture/');
+        let text: string;
+        if (system.includes('first of several steps')) {
+          outlineCalls++;
+          expect(prompt).toContain('[identity a; visual]');
+          text = JSON.stringify({ lore: 'A comic day on the coast.', style: '', cast: [],
+            segments: v4.map(scene => ({ ...scene, beat: scene.prompt })) });
+        } else if (system.includes('continuity supervisor')) {
+          text = '{"issues":[]}';
+        } else {
+          const i = Number(/THIS SCENE (\d+)/.exec(prompt)?.[1]) - 1;
+          text = JSON.stringify(v4[i]);
+        }
+        planner.push({ request: a.request, text });
+        return { text, backend: 'local' };
+      }
+      case 'native_forge': {
+        if (a.route === 'models') return { models: [{ id: 'local:fixture.gguf', label: 'Fixture writer' }], errors: {}, creativity: [], shot_counts: [1, 2], default_shots: 1 };
+        expect(a.route).toBe('h3');
+        expect(a.body.mode).toBe('REF2VA');
+        expect(a.body.brief).not.toContain('/fixture/');
+        const i = Number(/V4 beat (\d+)/.exec(a.body.brief)?.[1]) - 1;
+        expect(i).toBeGreaterThanOrEqual(0);
+        const first = !calls.includes(i);
+        calls.push(i);
+        if (i === 8 && first) {
+          const message = 'The model returned no ===SEGMENT: markers - it did not follow the output format. Try a larger model.';
+          forge.push({ body: a.body, status: 422, response: { message } });
+          throw new Error(`422 ${message}`);
+        }
+        const response = { simple_prompt: v4ForgeText(i), warnings: [] };
+        forge.push({ body: a.body, status: 200, response });
+        return response;
+      }
+      default: return original(command, args);
+    }
+  });
+  vi.mocked(runWorkbenchJob).mockImplementation(async (base, intent) => {
+    submissions.push(intent as unknown as VideoIntentV1);
+    return { ...heldJob(`fixture-${submissions.length}`, 'succeeded', base), intent };
+  });
+  const seed = setBrief(newMovie('outline-review', 'V4 fixture'), { story: 'A comic day, morning to evening, with a heart at the cabana.' });
+  // An older draft may include both catalogs. The identity side owns the RefMods.
+  const movie = { ...seed, cast: v4Cast.map(({ id, name }) => ({ id, name })), characters: v4Cast, media: v4Media, wanted: { seconds: 90, scenes: 12 } };
+  localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie, dirty: false }));
+  localStorage.setItem('deas.pref.wizards.movie.kind', JSON.stringify({ id: movie.id, kind: 'film' }));
+  function Journey() {
+    const [handoff, setHandoff] = useState<WizardHandoff>();
+    const [outcome, setOutcome] = useState<{ n: number; error?: string; run?: WizardRun }>();
+    return <><MovieMaker root="/env" models={h3Set} endpoint={props.endpoint} handoff={handoff?.n} outcome={outcome}
+      onPrepare={next => { prepared.push({ ...next, n: prepared.length+1 }); setHandoff(prepared.at(-1)); }}/>
+      <Workbench {...props} wizard={handoff} onWizardApplied={(n,error,run) => setOutcome({n,error,run})}/></>;
+  }
+  render(<I18nProvider><Journey/></I18nProvider>);
+  const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+  const click = (selector: string) => fireEvent.click(el(selector));
+  await waitFor(() => expect(el<HTMLButtonElement>('[data-movie-main]').disabled).toBe(false));
+  expect(el('[data-movie-main]').textContent).toBe('Make the plan');
+  click('[data-movie-main]');
+  await waitFor(() => expect(document.querySelectorAll('[data-movie-scene-card]')).toHaveLength(12), { timeout: 15000 });
+  expect(outlineCalls).toBe(1);
+  expect(calls).toEqual(v4.map((_, n) => n));
+  click('[data-movie-scene-card="seg-9"]');
+  expect(el('[data-movie-director-issue]').textContent).toContain('422 The model returned no ===SEGMENT: markers');
+  expect(el('[data-movie-main]').textContent).not.toBe('Make the movie');
+  click('[data-movie-shot-prepare]');
+  expect(prepared).toHaveLength(0);
+  expect(submissions).toHaveLength(0);
+  click('[data-movie-save]');
+  await waitFor(() => expect(JSON.parse(saved).items.filter((item: any) => item.forged)).toHaveLength(11));
+  const partial = saved;
+  click('[data-movie-new]');
+  await waitFor(() => expect(el('[data-movie-open="outline-review"]')).toBeTruthy());
+  click('[data-movie-open="outline-review"]');
+  await waitFor(() => expect(document.querySelectorAll('[data-movie-scene-card]')).toHaveLength(12));
+  click('[data-movie-scene-card="seg-9"]');
+  click('[data-movie-scene-forge]');
+  await waitFor(() => expect(el('[data-movie-final-director]')).toBeTruthy(), { timeout: 10000 });
+  expect(calls).toEqual([...v4.map((_, n) => n), 8]);
+  for (const [index, scene] of v4.entries()) {
+    click(`[data-movie-scene-card="seg-${index + 1}"]`);
+    click('[data-movie-shot-prepare]');
+    await waitFor(() => expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(v4ForgeText(index)));
+    expect(prepared.at(-1)?.run).toBe(false);
+    expect(prepared.at(-1)?.directorTakes?.[0]?.prompt).toBe(v4ForgeText(index));
+    await waitFor(() => expect(el<HTMLButtonElement>('[data-run]').disabled).toBe(false));
+    click('[data-run]');
+    await waitFor(() => expect(submissions).toHaveLength(index+1));
+    const intent = submissions[index];
+    if (intent.family !== 'minimax-h3') throw new Error('Expected H3 REF2VA');
+    expect(intent.h3.mode).toBe('REF2VA');
+    expect(intent.movieApproval?.prompt).toBe(v4ForgeText(index));
+    expect(intent.h3.refmods?.map(row => row.name) ?? []).toEqual(scene.activeCast.map(id => `identity-${id}`));
+    expect(intent.movieApproval?.refmodKinds).toEqual(scene.activeCast.map(() => ['video']));
+    expect(intent.h3.media?.map(row => row.file)).toEqual([
+      ...scene.images.map(name => `deas-inputs/${name}.png`), ...scene.voices.map(name => `deas-inputs/${name}.wav`),
+    ]);
+    expect(intent.h3.media?.filter(row => row.type === 'audio').map(row => row.trimEnd)).toEqual(scene.voices.map(id => id === 'a' ? 5 : 6.45));
+  }
+  expect(submissions.flatMap(intent => intent.family === 'minimax-h3' ? intent.h3.media ?? [] : []).length).toBe(45);
+  click('[data-movie-save]');
+  await waitFor(() => expect(JSON.parse(saved).items.filter((item: any) => item.forged)).toHaveLength(12));
+  expect(JSON.parse(saved).items.find((item: any) => item.id === 'seg-12').blend).toBe(1);
+  const target=(globalThis as {process?:{env:Record<string,string|undefined>}}).process?.env.DEAS_MOVIE_DIRECTOR_UI_CAPTURE;
+  if (target) {
+    const nodeFs = 'node:fs';
+    const { writeFileSync } = await import(/* @vite-ignore */ nodeFs);
+    writeFileSync(target, JSON.stringify(submissions));
+    writeFileSync(target + '.manifest', saved);
+    writeFileSync(target + '.authors.json', JSON.stringify({ planner, forge, partial }));
+  }
+}, 60000);

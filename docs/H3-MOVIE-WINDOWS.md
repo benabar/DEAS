@@ -1,6 +1,6 @@
 # Windows acceptance for the H3 Movie Maker prototype
 
-This is a test procedure for branch `prototype/h3-movie-v0.4.37`. A Windows build was reported successful at the preceding review revision. A Windows build and real-engine rendering of the visual RefMod fix remain to be verified. The Movie Maker interface regression, prototype browser route and native loopback tests work independently of the installed engine. The real-engine phase uses a private snapshot of an existing DEAS-managed engine.
+This is a test procedure for branch `prototype/h3-movie-v0.4.37`. A Windows build was reported successful at the preceding review revision. A Windows build of the automatic cast-bound flow and execution against the installed engine require this procedure. The Movie Maker interface regression, prototype browser route and native loopback tests work independently of the installed engine. The real-engine phase uses a private snapshot of an existing DEAS-managed engine.
 
 ## Build and run the offline regression
 
@@ -14,18 +14,21 @@ Set-Location DEAS-H3-review
 git rev-parse HEAD
 node --version
 rustc -vV
-npm.cmd ci
+npm.cmd ci --offline
+$env:CARGO_NET_OFFLINE = 'true'
 npm.cmd run test:core
 node .\node_modules\vitest\vitest.mjs run src/lib/movieForge.test.ts src/features/wizards/MovieMaker.test.tsx src/features/wizards/MoviePanel.test.tsx src/features/wizards/MovieStale.test.tsx src/AppMovieRun.test.tsx
 .\build-windows.cmd --arch x64
 cargo test --manifest-path src-tauri\Cargo.toml --locked --lib movie_h3_approval_reaches_the_director_prompt_post -- --nocapture
-$env:DEAS_MOVIE_DIRECTOR_UI_CAPTURE = Join-Path (Get-Location) 'movie-ui-director-intents.json'
-node .\node_modules\vitest\vitest.mjs run src/features/studio/Workbench.wizard.test.tsx -t 'Movie Maker approves authored dialogue'
-cargo test --manifest-path src-tauri\Cargo.toml --locked --lib movie_director_accepts_unchanged_approved_intents_and_refuses_tampering -- --nocapture
+$env:DEAS_MOVIE_DIRECTOR_UI_CAPTURE = Join-Path (Get-Location) 'movie-v4-ui-intents.json'
+$env:DEAS_MOVIE_V4_CAPTURE = $env:DEAS_MOVIE_DIRECTOR_UI_CAPTURE
+node .\node_modules\vitest\vitest.mjs run src/features/studio/Workbench.wizard.test.tsx -t 'Make the plan writes, saves, retries'
+cargo test --manifest-path src-tauri\Cargo.toml --locked --offline --lib movie_director_ -- --nocapture
+Remove-Item Env:DEAS_MOVIE_V4_CAPTURE
 Remove-Item Env:DEAS_MOVIE_DIRECTOR_UI_CAPTURE
 ```
 
-On native ARM64, select `--arch arm64` instead. For this test use the plain build command without packaging flags. The x64 executable lands in `artifacts\deas-windows-x86_64.exe`, and the ARM64 executable lands in `artifacts\deas-windows-arm64.exe`. The Agent API regression captures four loopback Director requests and checks refused and duplicate submissions. The Movie Maker regression captures four more Director requests, including the seamless continuation, without loading a model.
+On native ARM64, select `--arch arm64` instead. For this test use the plain build command without packaging flags. The x64 executable lands in `artifacts\deas-windows-x86_64.exe`, and the ARM64 executable lands in `artifacts\deas-windows-arm64.exe`. The Agent API regression captures four loopback Director requests and checks refused and duplicate submissions. The V4 regression uses the real Movie Maker button and captures twelve approved intents. Native tests send the planner and Forge fixtures to loopback, reopen partial and completed project files, and capture all twelve Director POSTs without loading a model. Use an already-cached toolchain and dependencies. A cache miss stops this offline procedure.
 
 For the tile preview, run `npm.cmd run dev` in the same checkout and browse to `/tools/h3-movie-prototype/` on the printed local Vite origin. This route runs in the browser. The release executable contains the stock DEAS interface and Agent API, which are the entry points for the real-engine phase.
 
@@ -33,6 +36,12 @@ For the tile preview, run `npm.cmd run dev` in the same checkout and browse to `
 
 1. Take a private snapshot or VM clone of a completed, compatible DEAS-managed environment and its Windows profile. Use a disposable guest or a dedicated test host with compatible GPU access. Keep the environment and Python drive paths intact **inside the guest** where they are referenced by absolute paths. Map guest input and output to guest-owned copies. Use guest-local model files or a read-only model copy. Keep the production profile, disk shares, working queue, media, model index and remote control services disconnected from the guest. Keep the guest offline for the engine phase. Verify these boundaries before launching the raw executable, since DEAS can restore its last environment and auto-start the owned backend.
 2. Launch the raw executable inside the guest, then use **Backend → Use existing environment** for the guest's completed snapshot if it was not restored. Verify **Environment folder**, checked versions of DEAS, ComfyUI and DaSiWa, and the guest's model, input and output roots. If DEAS reports an update, ownership conflict, missing path or unavailable GPU, stop the acceptance run and record the reason. Start only the guest-owned engine and wait for **Backend → Started**. Verify that Agent API is bound to the guest loopback and that the guest has no external engine/LLM lifecycle commands enabled. See [Backend](BACKEND.md) for owned startup and environment reopening.
+### Original saved V4 project, with no paid calls
+
+1. In the isolated, offline guest, copy the saved V4 project. Open the copy in **Dark Wizards → Movie Maker**. Confirm twelve scenes, 90 planned seconds, thirteen media tiles and the final one-second dissolve. Read the local RefMod library. Each photo-stack identity bundle should appear as one `video` member.
+2. Select scenes 1, 6, 9, 11 and 12. Verify the scenery and owned tiles, dialogue/speaker order, character RefMods and the closing action. Scene 1 should have no identity bundle. In scene 6, B is **Subject 2** and **S1**. B must have no bundle in scenes 9 and 11. Scene 12 uses B's voice only if the plan contains B's dialogue.
+3. For an original save from the previous build, **Prepare in Generate** should refuse a scene with no current approval. It makes no Forge call. To validate a scene with its real local files, explicitly use the scene's **Prompt Forge** action with an already installed local writer while the guest remains offline. A valid scene then opens in Studio with the same full prompt, ordered media and trims. Save and reopen the copy and repeat Prepare on it. If the local writer is unavailable or refuses the format, record the diagnostic and stop there. Leave Studio's **Run** button untouched for this protocol.
+
 ### Movie Maker interface
 
 After starting the isolated engine, open **Dark Wizards → Movie Maker** and create a guest-only film with two REF2VA scenes. Follow the [Movie Maker integration workflow](H3-MOVIE-PROTOTYPE.md#movie-maker-integration). Use authorized local picture and voice files, bind them to the identities and place them in both scenes. Lock the lines, add an internal cut in the second scene and move one line to its later shot before locking it. Mark any narrator line **Voice-over**. Set the scene transition to **Seamless**. Include a photo-stack identity RefMod reported as one video member, and confirm another character’s bundle is omitted where they are absent. Compare the library kinds at preparation and dispatch. A mixed visual bundle can be checked in a separate take. Save and reopen the film, then expand **Final Director prompt** in both scenes and retain those texts. Make the first shot and check both steps, including the pinned source of the continuation. Compare the submitted Director nodes in guest ComfyUI history with both previews and the ordered files, trims and RefMods. Inspect the render for voice association, line order and fidelity, character identity and the seamless join. Repeat with a **Cut** between scenes to inspect separate takes. Record request and render outcomes independently.
