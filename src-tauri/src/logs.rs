@@ -322,10 +322,12 @@ pub fn native_logs_movie_notice(operation: String) {
         "join-fallback" => (9, "WARN: Movie Maker assembly: the backend join did not make the film; the clips were stitched natively with FFmpeg instead"),
         "director-validation-blocked" => (10, "WARN: Movie Maker Director validation: structured prompt or references refused during preparation"),
         "director-run-blocked" => (11, "WARN: Movie Maker Director submission: the structured take could not be submitted"),
+        "refmod-library-failed" => (12, "WARN: Movie Maker RefMod gallery: could not read the library"),
+        "refmod-thumbnail-failed" => (13, "WARN: Movie Maker RefMod gallery: could not look up local sidecar images"),
 
         _ => return,
     };
-    static LAST: Mutex<[Option<std::time::Instant>; 12]> = Mutex::new([None; 12]);
+    static LAST: Mutex<[Option<std::time::Instant>; 14]> = Mutex::new([None; 14]);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if last[slot].is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60)) {
         return;
@@ -708,6 +710,8 @@ mod tests {
             "join-fallback",
             "director-validation-blocked",
             "director-run-blocked",
+            "refmod-library-failed",
+            "refmod-thumbnail-failed",
         ] {
             native_logs_movie_notice(op.into());
             native_logs_movie_notice(op.into());
@@ -719,9 +723,10 @@ mod tests {
                     || e.text.contains("Movie Maker assembly")
                     || e.text.contains("Movie Maker step preparation")
                     || e.text.contains("Movie Maker Director")
+                    || e.text.contains("Movie Maker RefMod gallery")
             })
             .collect();
-        assert_eq!(entries.len(), 12);
+        assert_eq!(entries.len(), 14);
         assert!(entries
             .iter()
             .all(|e| e.source == Source::Deas && !e.text.contains("secret")));

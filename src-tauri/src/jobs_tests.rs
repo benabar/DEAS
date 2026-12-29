@@ -7451,6 +7451,34 @@ fn h3_image_latent_upscale_runs_after_the_sampler_and_refuses_masks() {
 }
 
 #[test]
+fn movie_refmod_sidecars_stay_beside_the_first_selected_bundle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(tmp.path()).unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir_all(first.join("nested")).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(first.join("nested/Ada face.safetensors"), b"not read").unwrap();
+    std::fs::write(first.join("nested/Ada face.webp"), b"preview fixture").unwrap();
+    std::fs::write(first.join("Lin.safetensors"), b"not read").unwrap();
+    std::fs::write(second.join("Lin.safetensors"), b"not read").unwrap();
+    std::fs::write(second.join("Lin.png"), b"wrong model root").unwrap();
+    std::fs::write(first.join("no bundle.jpg"), b"not a matching sidecar").unwrap();
+    let roots = [first.clone(), second];
+    assert_eq!(refmod_sidecar(&roots, "nested/Ada face"), Some(first.join("nested/Ada face.webp")));
+    assert_eq!(refmod_sidecar(&roots, "nested/Ada face.safetensors"), Some(first.join("nested/Ada face.webp")));
+    assert_eq!(refmod_sidecar(&roots, "Lin"), None);
+    assert_eq!(refmod_sidecar(&roots, "no bundle"), None);
+    assert_eq!(refmod_sidecar(&roots, "../first/Lin"), None);
+    #[cfg(unix)]
+    {
+        std::fs::write(root.join("outside.png"), b"unapproved root").unwrap();
+        std::os::unix::fs::symlink(root.join("outside.png"), first.join("Lin.png")).unwrap();
+        assert_eq!(refmod_sidecar(&roots, "Lin"), None);
+    }
+}
+
+#[test]
 fn h3_refmod_library_keeps_safe_names_known_kinds_and_bounded_descriptions() {
     let long = "x".repeat(2500);
     let listed = refmod_entries(&json!([

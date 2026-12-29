@@ -5,7 +5,7 @@ import { hasAuthoredDialogue, protectsScene } from '../../lib/movieManifest';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { useI18n } from '../../i18n/I18nProvider';
-import { movieCast, hasMovieCast, downstream, LORA_STRENGTH, SCENE_FAMILIES, sceneDials, setFileSeconds, setMovieDials, setMovieLoras, movieLorasFor, setMovieRefmods, setSceneDials, followMusic, type MixMode, type MusicMade, musicPerScene, songMode, sceneFamily, setMovieModel, isSceneFamily, MIX_LIMITS, SAMPLING_LIMITS, manifestProblem, setRender, setShotSampling, roleOf, assignMedia, dropMedia, scenesUsing, setTransition, type MediaRole, addMedia, addScene, removeMedia, setMediaNote, markResultsMissing, removeScene, setWanted, setRemake, musicOn, bulkMedia, type MediaBulk, WANTED_LIMITS, moveScene, moveMedia, setEverywhere, sceneGroup, scenesSeconds, setMix, setMusicFile, setSceneInputs, setSceneSeconds, setShotLoras, setShotModel, reviseItem, newMovie, setBrief, setItemTitle, setLocked, editItem, type MovieItem, type MovieManifest, type SceneOrder } from '../../lib/movieManifest';
+import { movieCast, hasMovieCast, downstream, MOVIE_LIMITS, LORA_STRENGTH, SCENE_FAMILIES, sceneDials, setFileSeconds, setMovieDials, setMovieLoras, movieLorasFor, setSceneDials, followMusic, type MixMode, type MusicMade, musicPerScene, songMode, sceneFamily, setMovieModel, isSceneFamily, MIX_LIMITS, SAMPLING_LIMITS, manifestProblem, setRender, setShotSampling, roleOf, assignMedia, dropMedia, scenesUsing, setTransition, type MediaRole, addMedia, addScene, removeMedia, setMediaNote, markResultsMissing, removeScene, setWanted, setRemake, musicOn, bulkMedia, type MediaBulk, WANTED_LIMITS, moveScene, moveMedia, setEverywhere, sceneGroup, scenesSeconds, setMix, setMusicFile, setSceneInputs, setSceneSeconds, setShotLoras, setShotModel, reviseItem, newMovie, setBrief, setItemTitle, setLocked, editItem, type MovieItem, type MovieManifest, type SceneOrder } from '../../lib/movieManifest';
 import { cancelLlm, llmCancelled, llmSetupEvent, type LlmModel } from '../../lib/llm';
 import { applyMusic, applyPlan, inputsLine, actualSeconds, withoutPlanPlacements, planWithPaths, type ApplyOptions, musicDiff, planDiff, promptLimit, segmentLimits, type MusicCheck, type PlanCheck, type PlanMode, type StoryPlan } from '../../lib/movieStory';
 import { listPlannerModels, logMovieNotice, musicBudget, musicPayload, outlineBudget, plannerDestination, plannerPayload, requestMusic, requestOutline, requestOutlineMusic, requestReview, requestRevision, requestScene } from '../../lib/movieStoryRun';
@@ -31,7 +31,7 @@ import { dialTimeline } from '../../lib/dialCurve';
 import { componentFiles, type ComponentFamily } from '../../lib/modelComponents';
 import { checkMusicSource, readRefMods, uploadInput } from '../../lib/jobs';
 import type { LocalModel } from '../../lib/models';
-import { MovieRefMods } from './MovieReferences';
+import { useMovieRefMods } from './MovieReferences';
 import { MovieLoras } from './MovieLoras';
 import { SceneDials, dialSummary } from './SceneDials';
 import { modelFolders } from '../../lib/analysis';
@@ -711,15 +711,19 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const names = new Set(cast.flatMap(person => person.refmods ?? []));
     const library = names.size ? readRefMods(endpoint) : Promise.resolve([]);
     const voices = (current.media ?? []).filter(file => file.media === 'audio' && file.characterId && !file.sourceDuration);
-    const [bundles, duration] = await Promise.all([
-      library.then(rows => rows.filter(row => names.has(row.name)).map(row => ({
-        name: row.name, kinds: row.kinds, strength: 1, description: row.description ?? '',
-      }))),
+    const [rows, duration] = await Promise.all([
+      library,
       Promise.all(voices.map(file => checkMusicSource(file.path).then(info => [file.path, info.seconds] as const, () => undefined))),
     ]);
     if (draftRef.current !== startDraft) return;
     const latest = movieRef.current;
     if (JSON.stringify(movieCast(latest)) !== JSON.stringify(cast)) throw new Error('Character tiles changed during verification. Prepare the scene again.');
+    const existing = latest.identityRefmods ?? [];
+    const live = new Map(rows.map(row => [row.name, row]));
+    const bundles = existing.map(row => names.has(row.name) ? { ...row, kinds: live.get(row.name)?.kinds } : row);
+    for (const row of rows) if (names.has(row.name) && !existing.some(saved => saved.name === row.name)) {
+      bundles.push({ name: row.name, kinds: row.kinds, strength: 1, description: (row.description ?? '').slice(0, MOVIE_LIMITS.refmodText) });
+    }
     const lengths = new Map(duration.filter(row => row !== undefined));
     const candidate: MovieManifest = { ...latest, identityRefmods: bundles, media: latest.media?.map(file => {
       const seconds = lengths.get(file.path);
@@ -1443,13 +1447,15 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     film: t(finalClip ? 'wizards.movie.guide.sum.filmReady' : 'wizards.movie.guide.sum.filmWait'),
   };
   const stepDone: Record<GuideStep, boolean> = { idea: !needs.some(x => x.state === 'need' || x.state === 'wait') || (!!count && madeCount === count), plan: planReady(movie) && !job && !check?.plan, scenes: !!count && madeCount === count, film: filmReady };
+  const refMods = useMovieRefMods({ movie, onChange: change, library: refmodLibrary, endpoint, native: native && !testMode, enabled: !allLtx,
+    open: panel?.kind === 'refmod' ? panel.name : undefined, onOpen: name => setPanel(name ? { kind: 'refmod', name } : null) });
   const step1 = {
     story: <div key="story">      <label className="forge-field"><span>{t('wizards.movie.story')}</span>
         <textarea data-movie-story rows={4} maxLength={20000} value={brief.text} placeholder={t('wizards.movie.storyPlaceholder')} onChange={e => change(m => editItem(m, 'brief', e.target.value))}/></label></div>,
     // Empty, its *Add* is the one in the checklist.
-    pool: <div key="pool" className={movie.media?.length ? undefined : 'movie-pool-empty'}>
-      <MovieIdentities movie={movie} onChange={change} library={refmodLibrary}/>
-      <MovieMediaPool media={movie.media ?? []} scenes={poolScenes} usedIn={path => scenesUsing(movie, path)} roleOf={path => roleOf(movie, path)} planPlaced={path => movie.media?.find(x => x.path === path)?.placedBy === 'plan'} roots={mediaRoots} toSrc={convertFileSrc} describing={describing}
+    pool: <div key="pool">
+      <MovieIdentities movie={movie} onChange={change}/>
+      <MovieMediaPool media={movie.media ?? []} refMods={refMods} scenes={poolScenes} usedIn={path => scenesUsing(movie, path)} roleOf={path => roleOf(movie, path)} planPlaced={path => movie.media?.find(x => x.path === path)?.placedBy === 'plan'} roots={mediaRoots} toSrc={convertFileSrc} describing={describing}
         open={panel?.kind === 'media' ? panel.path : undefined} onOpen={path => { setRefused([]); setPanel({ kind: 'media', path }); }}
         onAdd={items => change(m => addMedia(m, items))} onRemove={path => { change(m => dropMedia(m, path)); if (panel?.kind === 'media' && panel.path === path) setPanel(null); }}
         onDropOnScene={(path, id) => { const x = movie.media?.find(y => y.path === path); if (!x) return; const role = roleOf(movie, path); assign(path, [...new Set([...scenesUsing(movie, path), id])], allLtx && role === 'reference' ? (x.media === 'video' ? 'source' : 'first') : role, x.label); }}
@@ -1635,7 +1641,6 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         <MovieLoras value={movie.render?.loras ?? []} installed={(models ?? []).filter(x => x.category === 'loras' && x.family === loraFamilyOf(defaultFamily))} disabled={busy || autoRun} none={t('wizards.movie.loras.none')} onChange={list => change(m => setMovieLoras(m, list))}/>
       </div>
       {!allLtx && <div className="movie-music-brief" data-movie-references>
-        <MovieRefMods value={movie.refmods ?? []} library={refmodLibrary} onChange={list => change(m => setMovieRefmods(m, list))}/>
         <div className="wizards-row">
           <strong className="movie-subtitle">{t('studio.run.dock.dials')}</strong>
           <span className="forge-note" data-movie-dials-now>{dialSummary(movie.render?.dials ?? []) || t('wizards.movie.dials.none')}</span>
@@ -1908,6 +1913,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       </div>
     </MoviePanel>; })()}
     {everywhereNote && <p className="error-message" role="alert" data-movie-everywhere-note>{t('wizards.movie.everywhereSkipped', { count: String(everywhereNote.scenes) })}</p>}
+    {refMods.dialogs}
     {panelMedia && <MoviePanel kind="media" title={panelMedia.path.split(/[\\/]/).pop() ?? panelMedia.path} onClose={() => setPanel(null)}>
       <MovieMediaIdentity movie={movie} path={panelMedia.path} onChange={change}/>
       <MovieMediaSettings family={allLtx ? 'ltx-2' : 'minimax-h3'} item={panelMedia} scenes={poolScenes} used={scenesUsing(movie, panelMedia.path)} current={roleOf(movie, panelMedia.path)} refused={refused} toSrc={convertFileSrc}

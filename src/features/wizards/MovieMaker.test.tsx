@@ -3072,20 +3072,15 @@ it('typing a scene length over another value does not outdate the later scenes w
 });
 
 it('scenes take RefMods and dials of the movie or their own, and hand them to Generate', async () => {
-  const m = addScene(addScene(newMovie('mm-refs', 'Refs'), 5), 5);
+  const m = { ...addScene(addScene(newMovie('mm-refs', 'Refs'), 5), 5),
+    refmods: [{ name: 'Tria', strength: 1, description: 'a red-haired woman', kinds: ['image', 'image'] }] };
   localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie: m, dirty: false }));
-  const previous = vi.mocked(invoke).getMockImplementation()!;
-  let kinds = ['image'];
-  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_h3_refmods' ? [{ name: 'Tria', kinds, description: 'a red-haired woman' }] : previous(command, args));
   const sent = vi.fn(), models = [{ category: 'diffusion_models', name: 'h3.safetensors', path: '/m/h3', family: 'minimax-h3' }, ...['dials/h3_aura.safetensors', 'style.safetensors'].map(name => ({ category: 'loras', name, path: `/m/${name}`, family: 'minimax-h3' }))];
   render(<I18nProvider><MovieMaker endpoint="http://b" onPrepare={sent} models={models}/></I18nProvider>);
-  fireEvent.click(q('[data-movie-refmods-read]'));
-  await waitFor(() => expect(q('[data-movie-refmod-add]')).toBeTruthy());
-  fireEvent.change(q('[data-movie-refmod-add]'), { target: { value: 'Tria' } });
+  expect(q('[data-movie-refmod="Tria"]').textContent).toContain('Film-wide RefMod');
+  fireEvent.click(q('[data-movie-refmod-open="Tria"]'));
   fireEvent.change(q('[data-movie-refmod-strength]'), { target: { value: '0.8' } });
-  kinds = ['image', 'image'];
-  fireEvent.click(q('[data-movie-refmods-read]'));
-  await waitFor(() => expect((q('[data-movie-refmods-read]') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(q('[data-movie-panel-close]'));
   fireEvent.click(q('[data-movie-dials-open]'));
   await waitFor(() => expect((q('[data-dial-add]') as unknown as HTMLSelectElement).options.length).toBe(2)); // the ordinary LoRA is not offered
   expect(q('[data-dial-rack-open]')).toBeNull(); // time curves belong to one scene
@@ -3105,6 +3100,79 @@ it('scenes take RefMods and dials of the movie or their own, and hand them to Ge
   fireEvent.click(q('[data-movie-scene-dials-reset]'));
   fireEvent.click(q('[data-movie-shot-prepare]'));
   expect(sent.mock.calls.at(-1)![0].dials).toMatchObject([{ dial: 'dials/h3_aura.safetensors' }]);
+});
+
+it('picks only requested visual RefMods, edits ownership and strength, and keeps unrelated scenes after reopening', async () => {
+  const story = addScene(setBrief(newMovie('gallery-film', 'Station'), { story: 'Lin waits for the train.' }), 6);
+  const old = reviseItem(story, 'seg-1', { activeCast: ['lin'], dialogue: [{ characterId: 'lin', speaker: 'Lin', line: 'Here it comes.' }],
+    inputs: { refs: [{ path: '/fixture/lin.png', media: 'image', mediaMode: 'video', second: 0, strength: 1 }] } });
+  stored[old.id] = JSON.stringify({ ...old, characters: [{ name: 'Lin', id: 'lin', refmods: ['Lin-old'] }],
+    media: [{ path: '/fixture/lin.png', media: 'image', characterId: 'lin' }] });
+  const previous = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'native_h3_refmods') return [
+      { name: 'Ada square', kinds: ['video'], description: 'Ada from several angles' },
+      { name: 'Ada profile', kinds: ['image'], description: 'Ada in profile' },
+      { name: 'Unused', kinds: ['image'], description: '' },
+      { name: 'Audio bundle', kinds: ['video', 'audio'], description: '' },
+    ];
+    if (command === 'native_movie_refmod_thumbnails') return (args as { names: string[] }).names.includes('Ada square')
+      ? { 'Ada square': '/fixture/refmods/Ada square.webp' } : {};
+    return previous(command, args);
+  });
+  const mount = () => render(<I18nProvider><MovieMaker endpoint="http://fixture" models={[h3] as any}/></I18nProvider>);
+  const first = mount();
+  const load = async () => {
+    await waitFor(() => expect(q('[data-movie-saved-item="gallery-film"]')).toBeTruthy());
+    fireEvent.click(q('[data-movie-open="gallery-film"]'));
+    await waitFor(() => expect(q('[data-movie-refmod="Lin-old"]')).toBeTruthy());
+  };
+  await load();
+  expect(calls('native_h3_refmods')).toHaveLength(0);
+  fireEvent.change(q('[data-movie-identity-name]'), { target: { value: 'Ada' } });
+  fireEvent.click(q('[data-movie-identity-add]'));
+  expect(q('[data-movie-identity-refmod]')).toBeNull();
+  expect(q('[data-movie-media-add]').parentElement).toBe(q('[data-movie-refmods-read]').parentElement);
+  fireEvent.click(q('[data-movie-refmods-read]'));
+  const library = within(document.querySelector('dialog[open]') as HTMLElement);
+  fireEvent.click(await library.findByRole('checkbox', { name: 'Ada square' }));
+  fireEvent.click(library.getByRole('checkbox', { name: 'Ada profile' }));
+  expect(library.queryByRole('checkbox', { name: 'Audio bundle' })).toBeNull();
+  fireEvent.click(q('[data-movie-refmod-add]'));
+  expect(q('[data-movie-refmod="Unused"]')).toBeNull();
+  await waitFor(() => expect(q('[data-movie-refmod="Ada square"] img')?.getAttribute('src')).toContain('Ada square.webp'));
+  expect(q('[data-movie-refmod="Ada profile"] [data-movie-refmod-placeholder]')).toBeTruthy();
+  expect(q('[data-movie-refmod="Ada square"]').parentElement).toBe(q('[data-movie-media-item]').parentElement);
+  const open = (name: string) => fireEvent.click(q(`[data-movie-refmod-open="${name}"]`));
+  const owner = () => q('[data-movie-identity-refmod]') as HTMLSelectElement;
+  open('Ada square');
+  const ada = [...owner().options].find(option => option.text === 'Ada')!.value;
+  fireEvent.change(owner(), { target: { value: ada } });
+  fireEvent.change(q('[data-movie-refmod-strength]'), { target: { value: '0.65' } });
+  open('Ada profile');
+  fireEvent.change(owner(), { target: { value: ada } });
+  expect(q('[data-movie-refmod="Ada square"]').textContent).toContain('Ada · 0.65');
+  expect(q('[data-movie-refmod="Ada profile"]').textContent).toContain('Ada · 1');
+  fireEvent.change(owner(), { target: { value: 'lin' } });
+  expect(q('[data-movie-refmod="Ada profile"]').textContent).toContain('Lin');
+  fireEvent.click(q('[data-movie-refmod-remove]'));
+  expect(q('[data-movie-refmod="Ada profile"]')).toBeNull();
+  fireEvent.click(q('[data-movie-save]'));
+  await waitFor(() => expect(JSON.parse(stored[old.id]).identityRefmods?.[0]?.strength).toBe(0.65));
+  const saved = JSON.parse(stored[old.id]);
+  expect(saved.refmods).toBeUndefined();
+  expect(saved.cast).toEqual([{ name: 'Lin', id: 'lin', refmods: ['Lin-old'] }, { name: 'Ada', id: ada, refmods: ['Ada square'] }]);
+  expect(saved.items).toEqual(old.items);
+  expect(saved.media).toEqual([{ path: '/fixture/lin.png', media: 'image', characterId: 'lin' }]);
+  first.unmount();
+  localStorage.removeItem('deas.pref.wizards.movie.draft');
+  mount();
+  await load();
+  expect(q('[data-movie-refmod="Ada square"]').textContent).toContain('Ada · 0.65');
+  expect(q('[data-movie-refmod="Ada profile"]')).toBeNull();
+  expect(calls('native_movie_open')).toHaveLength(2);
+  expect(calls('native_h3_refmods')).toHaveLength(1);
+  expect(calls('native_job_submit')).toHaveLength(0);
 });
 
 // --- the guided way ---

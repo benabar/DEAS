@@ -1412,6 +1412,7 @@ Contributor PRs #55 (My wildcards dock tab: import UTF-8 TXT/YAML wildcard folde
 - [x] **35a Real run:** a film from an idea and a music video from a song.
 - [ ] **35b Native clicks**, and one press on Windows including the planner.
 - [x] **35c Saving:** films save themselves; removal from the list keeps the files.
+- [ ] **35d RefMod gallery:** verify the existing sidecar convention with locally installed bundles in Windows WebView2 and Linux WebKitGTK. See [Movie Maker](DARK-WIZARDS.md#movie-maker).
 
 ### 4.7 Library and downloads backlog
 

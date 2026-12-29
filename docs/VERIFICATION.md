@@ -1,5 +1,11 @@
 # DEAS verification — native baseline, optional capabilities and languages
 
+## Movie Maker RefMod gallery
+
+The branch starts from private build `0.4.37-ben.1` (`7be117a`). Chromium exercised the existing Movie Maker tab with fictional media and simulated native IPC. A project with legacy character storage was opened. The test created a character, added two visual RefMods from the on-demand library, assigned both to the new character, edited strength, reassigned one, removed it, then saved and reopened the project. Its other character's media, RefMod and dialogue survived. The gallery showed both a decoded PNG sidecar and the neutral icon for a missing image. The gallery fit at 1280, 620 and 360 pixels. The shared Chromium layout gate passed 605 assertions across 12 tabs, including the deliberate negative control.
+
+The 451 core tests and 138 MovieMaker and DarkWizards tests passed. The production web build, TypeScript check and Linux native binary check passed. The existing twelve-scene V4 Studio regression passed on a separate run. A capture from the branch replayed through native Prepare and Dispatch with fixture replies. All twelve prompts, 45 media references and active RefMods matched the approved intents. The 28 targeted Rust tests covered Director, save and reopen, shared diagnostics and local sidecars. The native sidecar regression exercised existing and missing files, duplicate model roots, a bundle without a sidecar, traversal and a symlink outside the authorized root. Verification used no real model or render. The Windows WebView2 and native Linux WebKitGTK click-throughs remain open.
+
 ## Finished-video start and local model reasons (0.4.37, 2026-12-27)
 
 User report: a Gemma 4 GGUF in `llm` was not recognised, and finished videos start with sound.

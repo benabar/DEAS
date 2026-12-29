@@ -1,35 +1,21 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n/I18nProvider';
-import { assignMovieIdentity, assignMovieRefmod, movieCast, lockMovieLine, reviseItem, MOVIE_SCRIPT_SHOTS, MOVIE_SCRIPT_END, type MovieScriptShot, type MovieDialogue, type MovieItem, type MovieManifest } from '../../lib/movieManifest';
+import { assignMovieIdentity, movieCast, lockMovieLine, reviseItem, MOVIE_SCRIPT_SHOTS, MOVIE_SCRIPT_END, type MovieScriptShot, type MovieDialogue, type MovieItem, type MovieManifest } from '../../lib/movieManifest';
 
-import type { RefModEntry } from '../../lib/jobs';
 import { migrateMovieScript, scriptShotsOf } from '../../lib/movieScript';
 
 type ChangeMovie = (edit: (movie: MovieManifest) => MovieManifest) => void;
 
-export function MovieIdentities({ movie, onChange, library }: { movie: MovieManifest; onChange: ChangeMovie; library?: () => Promise<RefModEntry[]> }) {
+export function MovieIdentities({ movie, onChange }: { movie: MovieManifest; onChange: ChangeMovie }) {
   const { t } = useI18n();
   const [name, setName] = useState('');
-  const [catalog, setCatalog] = useState<RefModEntry[]>([]);
-  const [error, setError] = useState('');
   let cast = movie.cast ?? movie.characters ?? [];
   let conflict = '';
   try { cast = movieCast(movie); } catch (e) { conflict = String(e instanceof Error ? e.message : e); }
-  const refmods = [...new Set([...(movie.refmods ?? []), ...movie.items.flatMap(scene => scene.inputs?.refmods ?? [])].map(mod => mod.name).concat(catalog.map(mod => mod.name), cast.flatMap(person => person.refmods ?? [])))];
   return <details>
     <summary className="forge-note">{t('wizards.movie.identity.cast')}</summary>
     {conflict && <p role="alert">{conflict}</p>}
-    {error && <p role="alert">{error}</p>}
-    {!!cast.length && library && <button type="button" className="forge-ghost" onClick={() =>
-      void library().then(rows => { setCatalog(rows); setError(''); }, e => setError(String(e)))}>{t('studio.run.video.refmodsRead')}</button>}
     <ul>{cast.map(person => <li key={person.id}>{person.name}</li>)}</ul>
-    {refmods.map(name => <label key={name} className="forge-field"><span>{t('wizards.movie.identity.owner')} · {name}</span>
-      <select data-movie-identity-refmod={name} value={cast.find(person => person.refmods?.includes(name))?.id ?? ''}
-        onChange={event => { const id = event.target.value; onChange(m => assignMovieRefmod(m, name, id || undefined)); }}>
-        <option value="">{t('wizards.movie.identity.unassigned')}</option>
-        {cast.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
-      </select>
-    </label>)}
     <label className="forge-field"><span>{t('wizards.movie.identity.name')}</span>
       <input data-movie-identity-name maxLength={80} value={name} onChange={event => setName(event.target.value)}/>
     </label>

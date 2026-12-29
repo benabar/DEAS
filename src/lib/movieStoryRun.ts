@@ -10,7 +10,7 @@ const OUTLINE_TOKENS = 4095, MUSIC_TOKENS = 2048;
 /** Request characters the outline / music step may use with this context window. */
 export const outlineBudget = (context: number) => inputChars(context, answerTokens(context, OUTLINE_TOKENS));
 export const musicBudget = (context: number) => inputChars(context, answerTokens(context, MUSIC_TOKENS));
-export type MovieNotice = 'plan-remote' | 'plan-failed' | 'plan-invalid' | 'plan-applied' | 'join-blocked' | 'join-failed' | 'join-done' | 'join-cancelled' | 'join-fallback' | 'submission-stale' | 'director-validation-blocked' | 'director-run-blocked';
+export type MovieNotice = 'plan-remote' | 'plan-failed' | 'plan-invalid' | 'plan-applied' | 'join-blocked' | 'join-failed' | 'join-done' | 'join-cancelled' | 'join-fallback' | 'submission-stale' | 'director-validation-blocked' | 'director-run-blocked' | 'refmod-library-failed' | 'refmod-thumbnail-failed';
 const note = (operation: MovieNotice) => void invoke('native_logs_movie_notice', { operation }).catch(() => undefined);
 export const logMovieNotice = note;
 
