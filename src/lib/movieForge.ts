@@ -113,6 +113,14 @@ export function forgedPatch(m: MovieManifest, sceneId: string, prompt: string): 
 // An unapproved manual edit retains its planner source, but this value can
 // never equal a directorSeal. The existing manifest fields remain saveable.
 const MANUAL_PENDING = 'director-manual-pending';
+/** Keep a completed native answer that only the local checker refused. */
+export class BoundPromptRejected extends Error {
+  constructor(readonly prompt: string, readonly basis: string, message: string) { super(message); }
+}
+export function rejectedBoundPatch(scene: MovieItem, refusal: BoundPromptRejected, detail: string): Pick<MovieItem, 'text' | 'forged' | 'draft' | 'forgedFrom' | 'directorIssue'> {
+  return { text: refusal.prompt, draft: beforeForge(scene).text, forged: true, forgedFrom: MANUAL_PENDING, directorIssue: detail.slice(0, 1000) };
+}
+
 const structuredEdit = (text: string) => isH3Prompt(text) ||
   /^[ \t]*(?:summary|retention_analysis|overall_soundscape|non_diegetic_music):/m.test(text) ||
   /<\/?d>|<(?:Subject|Picture|Video|Audio|RefMod) \d+>|\[Shot \d+\]/i.test(text);
@@ -133,14 +141,14 @@ export function editScenePrompt(m: MovieManifest, id: string, text: string): Mov
  * response. On refusal retain the artist's draft, with the reason. */
 export function checkManualScenePrompt(m: MovieManifest, id: string): MovieManifest {
   const scene = m.items.find(item => item.id === id);
-  if (!scene || scene.locked || !boundDirector(m, scene) || scene.forgedFrom !== MANUAL_PENDING) return m;
+  if (!scene || scene.locked || !boundDirector(m, scene) || scene.forgedFrom !== MANUAL_PENDING || scene.directorIssue) return m;
   if (!structuredEdit(scene.text)) {
     return reviseItem(m, id, { forged: undefined, draft: undefined, forgedFrom: undefined, directorIssue: undefined });
   }
   try {
     if (!scene.draft?.trim()) throw new Error('The original scene brief is missing. Restore the brief before validating a manually edited Director prompt.');
     const bound = boundContext(m, id)!;
-    const before = directorSpeech(bound.take.prompt), after = directorSpeech(scene.text);
+    const before = directorSpeech(bound.take.prompt), after = directorSpeech(scene.text, bound.take.prompt);
     // Creative edits need no dialogue change. If only the approved words or
     // valid language tag changed, update the corresponding unlocked line
     // atomically before sealing the current text. Never infer a new cast.
@@ -307,8 +315,16 @@ export function sceneForgeJob(m: MovieManifest, sceneId: string, s: SceneForgeSe
         const output = await forgeH3(endpoint, root, { ...r.request, request_id: id });
         // The native writer owns the creative sections. Apply the fixed bindings once before approval;
         // forgedPatch is idempotent and Studio receives the sealed string without rewriting it.
-        const simple_prompt = prepareBoundPrompt(output.simple_prompt ?? '', bound.take, bound.seconds);
-        return { ...output, simple_prompt };
+        const raw = output.simple_prompt ?? '';
+        try {
+          const simple_prompt = prepareBoundPrompt(raw, bound.take, bound.seconds);
+          return { ...output, simple_prompt };
+        } catch (error) {
+          if (structuredEdit(raw) && raw.length <= 7000) {
+            throw new BoundPromptRejected(raw, bound.basis, error instanceof Error ? error.message : String(error));
+          }
+          throw error;
+        }
       } };
     } catch (e) { return { blocked: 'binding', detail: e instanceof Error ? e.message : String(e) }; }
   }

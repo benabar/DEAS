@@ -36,7 +36,7 @@ import { MovieLoras } from './MovieLoras';
 import { SceneDials, dialSummary } from './SceneDials';
 import { modelFolders } from '../../lib/analysis';
 import { MovieSong } from './MovieSong';
-import { checkManualScenePrompt, editScenePrompt, forgeCanvas, forgedPatch, needsForge, sceneForgeJob, type SceneForgeSettings } from '../../lib/movieForge';
+import { BoundPromptRejected, rejectedBoundPatch, checkManualScenePrompt, editScenePrompt, forgeCanvas, forgedPatch, needsForge, sceneForgeJob, type SceneForgeSettings } from '../../lib/movieForge';
 import { AssemblyError, assemblyPlan, assembleMovie, recordFilm } from '../../lib/movieAssemble';
 import { realAssembleDeps, stopAssemblyJob } from '../../lib/movieAssembleRun';
 import { advanceItemEpochs, canApplyMusicGeneration, canApplySceneStep, canCompleteFilm, canCompleteMix, captureFilmSubmission, captureMixSubmission, captureMusicSubmission, captureSceneSubmission, needsStitch, nextMovieStep, pendingTargetShot, recordCompletedChainShot, shouldRestitchAfterShot, type PendingGeneration, type SceneInputContext, type ShotOrigin, type SubmittedFilm, type SubmittedMix } from '../../lib/movieRun';
@@ -750,9 +750,12 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       const g = scenes[k];
       if (!g || g.state === 'done' || protectsScene(g)) continue;
       const strict = boundDirector(preview, g);
-      const refused = (detail: string) => {
+      const refused = (detail: string, rejected?: BoundPromptRejected) => {
         if (strict) {
-          plan.segments[k] = { ...seg, directorIssue: detail };
+          if (rejected) {
+            const { text: prompt, ...state } = rejectedBoundPatch(g, rejected, detail);
+            plan.segments[k] = { ...seg, prompt, ...state };
+          } else plan.segments[k] = { ...seg, directorIssue: detail };
           logMovieNotice('director-validation-blocked');
         }
         warnings.push(`Scene ${k + 1}: ${detail}${strict ? '' : " The planner's text is used."}`);
@@ -783,7 +786,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         if (draftRef.current !== startDraft) return null;
         if (stopWriting.current) return null;
         const detail = directorProblem(e);
-        refused(detail === 'forge.outdated' ? t(detail) : detail);
+        refused(detail === 'forge.outdated' ? t(detail) : detail, e instanceof BoundPromptRejected ? e : undefined);
         if (strict && (++failures >= 2 || /\b(?:401|403|429)\b|quota|rate limit/i.test(detail))) {
           paused = 'Prompt Forge paused after provider errors. Retry the pending scenes individually.';
         }
@@ -801,10 +804,12 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const strict = !!scene && boundDirector(movieRef.current, scene);
     setRewriting(id); setSceneProposal(null); setError('');
     const req = crypto.randomUUID(); forgeRequest.current = req;
+    let requestedRevision: number | undefined;
     try {
       if (strict) await refreshDirectorInputs(startDraft);
       if (draftRef.current !== startDraft || forgeRequest.current !== req || !still()) return;
       const base = movieRef.current;
+      requestedRevision = base.items.find(item => item.id === id)?.revision;
       const r = sceneForgeJob(base, id, forgeSettings());
       if ('blocked' in r) throw new Error(r.detail ?? t(`wizards.movie.forge.blocked.${r.blocked}`));
       const basis = strict ? boundContext(base, id)?.basis : undefined;
@@ -823,7 +828,12 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       if (draftRef.current !== startDraft || forgeRequest.current !== req || !still()) return;
       const detail = directorProblem(e);
       if (strict && !movieRef.current.items.find(item => item.id === id)?.locked) {
-        updateMovie(reviseItem(movieRef.current, id, { directorIssue: detail }), true);
+        const cur = movieRef.current, item = cur.items.find(row => row.id === id)!;
+        let preserve = false;
+        if (e instanceof BoundPromptRejected && requestedRevision === item.revision) {
+          try { preserve = e.basis === boundContext(cur, id)?.basis; } catch { /* inputs changed */ }
+        }
+        updateMovie(reviseItem(cur, id, preserve && e instanceof BoundPromptRejected ? rejectedBoundPatch(item, e, detail) : { directorIssue: detail }), true);
         logMovieNotice('director-validation-blocked');
       }
       if (forgeError(e)) setError(detail === 'forge.outdated' ? t(detail) : detail);

@@ -283,18 +283,102 @@ function sections(text: string) {
   }
   return matches.map((match, n) => text.slice(match.index + match[0].length, matches[n + 1]?.index ?? text.length).trim());
 }
-// Parse a natural delivery clause around the exact native Subject/speech-ID tags.
-// The delivery wording is not part of the locked dialogue signature.
-const utterancePattern = /(<Subject \d+>|Off-screen voice of [^<\n]+?(?=\s*\(\s*S\d+\s*\))|Voice-over)[^<>\n.!?]*?\(\s*(S\d+)\s*\)(?:[^<>\n]|<Audio \d+>)*?<d>([^<>]*)<\/d>/g;
-const utterances = (text: string) => [...text.matchAll(utterancePattern)];
+// The compiler's own clauses have one fixed syntax. Native Forge prose doesn't.
+const compiledSpeech = (text: string) => [...text.matchAll(/(<Subject \d+>|Off-screen voice of [^<\n]+?|Voice-over) \((S\d+)\)[^<>\n]*?<d>([^<>]*)<\/d>/g)]
+  .map(line => ({ subject: line[1], speaker: line[2], spoken: line[3] }));
+interface NativeSpeech { subject: string; speaker: string; spoken: string; index: number; end: number; clauseStart: number }
+
+/** Extract the actual native speech tags first, then resolve their local
+ * attribution against the compiled permanent speaker map. */
+function nativeSpeech(text: string, canonical: string, known: ReturnType<typeof compiledSpeech>): NativeSpeech[] {
+  const spoken = [...text.matchAll(/<d>([^<>]*)<\/d>/g)];
+  const speakers = new Map(known.map(line => [line.speaker, line.subject]));
+  const names = namedSubjects(canonical);
+  const knownNames = [...names.keys()].sort((a, b) => b.length - a.length).map(quoteRegex);
+  const actorPattern = new RegExp('<Subject \\d+>|Voice-over|Off-screen voice of [^<>\\n]+?(?=\\s*\\(S\\d+\\)|\\s+(?:says|speaks|asks|answers|replies))' +
+    (knownNames.length ? '|(?<![\\p{L}\\p{N}])(?:' + knownNames.join('|') + ')(?![\\p{L}\\p{N}])' : ''), 'giu');
+  const voiceBindings = bindingsFromDefinitions(canonical).filter(row => row.role === 'voice');
+  const declared = new Set<string>();
+  const result: NativeSpeech[] = [];
+  let previousEnd = 0;
+  const resolveName = (label: string) => label.startsWith('<Subject ') ? label :
+    label.toLowerCase() === 'voice-over' ? 'Voice-over' :
+    [...names].find(([name]) => name.toLowerCase() === label.toLowerCase())?.[1] ??
+    [...speakers.values()].find(subject => subject.toLowerCase() === label.toLowerCase());
+  // Split prose at sentence boundaries, but not the common title Dr./Mr./Ms.
+  const sentenceStarts = (value: string, until: number) => {
+    let start = 0;
+    for (const match of value.slice(0, until).matchAll(/[.!?;]\s+/g)) {
+      if (/\b(?:Dr|Mr|Mrs|Ms|Prof)\.$/i.test(value.slice(0, match.index! + 1))) continue;
+      start = match.index! + match[0].length;
+    }
+    return start;
+  };
+  for (const [n, tagged] of spoken.entries()) {
+    const index = tagged.index!, end = index + tagged[0].length;
+    const planned = known[n];
+    if (!planned) throw new Error('Prompt Forge changed, duplicated or left a spoken line without its approved Subject and speech ID.');
+    const interval = text.slice(previousEnd, index);
+    const shot = [...interval.matchAll(/\[Shot\s+\d+\]/gi)].at(-1);
+    const shotStart = shot ? shot.index! + shot[0].length : 0;
+    if (/\bS\d+\b/.test(interval.slice(0, shotStart))) throw new Error('Prompt Forge used a speech ID outside its spoken clause.');
+    const prefix = interval.slice(shotStart);
+    const ids = [...prefix.matchAll(/\bS\d+\b/g)];
+    if (ids.length > 1) {
+      if (new Set(ids.map(id => id[0])).size > 1) throw new Error('Prompt Forge returned an ambiguous or simultaneous spoken clause; this was not planned.');
+      throw new Error('Prompt Forge used multiple speech IDs for a spoken clause.');
+    }
+    const explicit = ids[0]?.[0];
+    if (explicit && !speakers.has(explicit)) throw new Error('Prompt Forge used an unknown speech ID.');
+    if (explicit && explicit !== planned.speaker) throw new Error('Prompt Forge changed a spoken line’s approved Subject and speech ID.');
+    if (!explicit && !declared.has(planned.speaker)) throw new Error('Prompt Forge left a first spoken line without its approved speech ID.');
+    const start = sentenceStarts(prefix, ids[0]?.index ?? prefix.length);
+    // A final sentence-ending mark directly before a line does not erase its
+    // attribution ("She answers emphatically:\n<d>…" and the like).
+    const clauseStart = start === prefix.length ? sentenceStarts(prefix.trimEnd().replace(/[.!?;]$/, ''), prefix.trimEnd().length - 1) : start;
+    const clause = prefix.slice(clauseStart);
+    const actors = [...clause.matchAll(actorPattern)].map(match => ({ subject: resolveName(match[0]), at: match.index!, end: match.index! + match[0].length })).filter(row => !!row.subject);
+    const idAt = explicit ? clause.indexOf(explicit) : -1;
+    const direct = actors.filter(actor => idAt >= actor.end && /^[\s,:(\-–—]*$/.test(clause.slice(actor.end, idAt))).at(-1);
+    const attribution = actors.filter(actor => /^\s*(?:\([^\n)]*\)\s*)?[,\s]*(?:(?:warmly|softly|dryly|brightly|then|now|finally|calmly|loudly)\s+)*(?:says|answers|replies|whispers|shouts|speaks|asks|utters|calls|remarks|exclaims|murmurs|continues|adds)\b/i.test(clause.slice(actor.end))).at(-1);
+    if (direct?.subject && attribution?.subject && direct.subject !== attribution.subject) {
+      throw new Error('Prompt Forge wrote contradictory explicit Subject and speech ID attributions.');
+    }
+    const sole = new Set(actors.map(actor => actor.subject));
+    const owner = direct?.subject ?? attribution?.subject ?? (sole.size === 1 ? actors[0]?.subject : undefined);
+    // An on-screen identity and the same person's off-screen label are one
+    // permanent owner for voice binding, but explicit visual narration stays distinct.
+    const expectedIdentity = [...names].find(([, subject]) => subject === planned.subject)?.[0];
+    const sameOwner = (subject: string | undefined) => subject === planned.subject ||
+      (!!subject && !!expectedIdentity && subject === 'Off-screen voice of ' + expectedIdentity);
+    if (owner && !sameOwner(owner)) throw new Error('Prompt Forge changed a spoken line’s approved Subject and speech ID.');
+    if (!explicit && !owner && result.at(-1)?.speaker !== planned.speaker) throw new Error('Prompt Forge returned an ambiguous repeated spoken line without its speaker.');
+    if (!explicit && sole.size > 1 && !attribution) throw new Error('Prompt Forge returned an ambiguous repeated spoken line without its speaker.');
+    for (const alias of clause.match(/<Audio \d+>/g) ?? []) {
+      const voice = voiceBindings.find(binding => binding.alias === alias);
+      if (!voice || (voice.subject !== planned.subject && planned.subject !== 'Off-screen voice of ' + voice.identity)) {
+        throw new Error('Prompt Forge wrote a contradictory Director voice binding in the spoken clause.');
+      }
+    }
+    result.push({ subject: planned.subject, speaker: planned.speaker, spoken: tagged[1], index, end, clauseStart: previousEnd + shotStart + clauseStart });
+    declared.add(planned.speaker);
+    previousEnd = end;
+  }
+  if (/\bS\d+\b/.test(text.slice(previousEnd))) throw new Error('Prompt Forge used a speech ID outside its spoken clause.');
+  return result;
+}
+
 /** The same native clauses the shared validator reads, for local text edits. */
-export function directorSpeech(prompt: string): { subject: string; speaker: string; language: string; words: string }[] {
-  return utterances(sections(prompt)[3]).map(line => {
-    const spoken = /^\[([^\]]+)\]\s+([\s\S]+)$/.exec(line[3]);
-    if (!spoken || !directorLanguage(spoken[1]) || !directorText(spoken[2]) || !spoken[2].trim()) {
+export function directorSpeech(prompt: string, reference = prompt): { subject: string; speaker: string; language: string; words: string }[] {
+  const expected = sections(reference);
+  const known = compiledSpeech(expected[3]);
+  const spoken = reference === prompt ? known : nativeSpeech(sections(prompt)[3], expected[0], known);
+  return spoken.map(line => {
+    const content = /^\[([^\]]+)\]\s+([\s\S]+)$/.exec(line.spoken);
+    if (!content || !directorLanguage(content[1]) || !directorText(content[2]) || !content[2].trim()) {
       throw new Error('Use a valid language tag and plain spoken words in each dialogue clause.');
     }
-    return { subject: line[1], speaker: line[2], language: spoken[1], words: spoken[2] };
+    return { subject: line.subject, speaker: line.speaker, language: content[1], words: content[2] };
   });
 }
 const cleanWords = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -431,32 +515,25 @@ function checkedBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: nu
     }
   }
   checkBindingClaims(prompt, expected[0]);
-  const known = utterances(expected[3]), written = utterances(fields[3]);
-  const speakerIds = new Set(known.map(line => line[2]));
-  if (written.some(line => (line[0].match(/\bS\d+\b/g) ?? []).length !== 1)) throw new Error('Prompt Forge used multiple speech IDs for a spoken clause.');
+  const known = compiledSpeech(expected[3]);
+  const speakerIds = new Set(known.map(line => line.speaker));
   if (fields.slice(1).some(field => (field.match(/\bS\d+\b/g) ?? []).some(id => !speakerIds.has(id)))) {
     throw new Error('Prompt Forge used an unknown speech ID.');
   }
-  const voiceBindings = bindingsFromDefinitions(expected[0]).filter(binding => binding.role === 'voice');
-  for (const spoken of written) for (const alias of spoken[0].match(/<Audio \d+>/g) ?? []) {
-    const voice = voiceBindings.find(binding => binding.alias === alias);
-    if (!voice || (voice.subject !== spoken[1] && spoken[1] !== 'Off-screen voice of ' + voice.identity)) {
-      throw new Error('Prompt Forge wrote a contradictory Director voice binding in the spoken clause.');
-    }
-  }
+  const written = nativeSpeech(fields[3], expected[0], known);
   for (const field of [fields[1], fields[2], fields[4], fields[5]]) {
     for (const pair of field.matchAll(/(<Subject \d+>)\s*\(\s*(S\d+)\s*\)/g)) {
-      if (!known.some(line => line[1] === pair[1] && line[2] === pair[2])) {
+      if (!known.some(line => line.subject === pair[1] && line.speaker === pair[2])) {
         throw new Error('Prompt Forge wrote a contradictory Subject and speech ID association.');
       }
     }
   }
   const tags = prompt.match(/<\/?d>/g)?.length ?? 0;
-  if (tags !== known.length * 2 || written.length !== known.length || known.some((line, n) => line[1] !== written[n][1] ||
-    line[2] !== written[n][2] || line[3] !== written[n][3])) throw new Error('Prompt Forge changed, duplicated or left a spoken line without its approved Subject and speech ID.');
+  if (tags !== known.length * 2 || written.length !== known.length || known.some((line, n) => line.subject !== written[n].subject ||
+    line.speaker !== written[n].speaker || line.spoken !== written[n].spoken)) throw new Error('Prompt Forge changed, duplicated or left a spoken line without its approved Subject and speech ID.');
   const outside = cleanWords(prompt.replace(/<d>[^<>]*<\/d>/g, ''));
   for (const line of known) {
-    const words = cleanWords(line[3].replace(/^\[[^\]]+\]\s*/, ''));
+    const words = cleanWords(line.spoken.replace(/^\[[^\]]+\]\s*/, ''));
     const escaped = words.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&');
     const shortLine = (words.match(/[\p{L}\p{N}]+/gu) ?? []).length <= 2;
     const pattern = shortLine
@@ -482,14 +559,12 @@ function checkedBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: nu
   if (/<\/?d>|\bS\d+\b/i.test(preamble)) {
     throw new Error('Prompt Forge put dialogue or a speech ID before [Shot 1].');
   }
-  const outsideClauses = fields[3].replace(utterancePattern, '');
-  if (/\bS\d+\b/i.test(outsideClauses)) {
-    throw new Error('Prompt Forge used a speech ID outside its spoken clause.');
-  }
   if (lockedCuts.length > 1 && (shots.length !== lockedCuts.length || lockedCuts.some((shot, n) => {
-    const dialogueAt = (text: string, marks: typeof shots) => utterances(text.slice(marks[n].index, marks[n + 1]?.index)).map(line => line.slice(1, 4));
+    const expectedTags = [...expected[3].matchAll(/<d>[^<>]*<\/d>/g)].map((tag, i) => ({ index: tag.index!, ...known[i] }));
+    const dialogueAt = (tags: { index: number; subject: string; speaker: string; spoken: string }[], marks: typeof shots) =>
+      tags.filter(line => line.index >= marks[n].index! && line.index < (marks[n + 1]?.index ?? Infinity)).map(line => [line.subject, line.speaker, line.spoken]);
     return shot[2] !== shots[n][2] || shot[3] !== shots[n][3] ||
-      JSON.stringify(dialogueAt(expected[3], lockedCuts)) !== JSON.stringify(dialogueAt(fields[3], shots));
+      JSON.stringify(dialogueAt(expectedTags, lockedCuts)) !== JSON.stringify(dialogueAt(written, shots));
   }))) throw new Error('Prompt Forge changed a locked internal shot time or moved its dialogue.');
   if (!prepare) return prompt;
   const assembled = 'subject_definitions:\n' + expected[0] + '\n\n' + prompt.slice(prompt.search(/^summary:/m));
@@ -499,22 +574,24 @@ function checkedBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: nu
 
 /** Complete the speaker's action, not the dialogue. H3 receives explicit closed
  * lips after each visible spoken line; leave already-authored closure intact. */
-function closeVisibleSpeakers(prompt: string): string {
+function closeVisibleSpeakers(prompt: string, reference: string): string {
   const opening = /^detailed_description:[ \t]*(?:\r?\n)?/m.exec(prompt);
   const end = prompt.search(/^overall_soundscape:/m);
   if (!opening || end < 0) return prompt; // six sections already checked
   const start = opening.index + opening[0].length;
   const body = prompt.slice(start, end);
-  const spoken = utterances(body);
+  const expected = sections(reference);
+  const known = compiledSpeech(expected[3]);
+  const spoken = nativeSpeech(body, expected[0], known);
   const names = namedSubjects(sections(prompt)[0]);
   const namedTags = [...names.keys()].sort((a, b) => b.length - a.length).map(quoteRegex);
   const nameMatcher = namedTags.length ? new RegExp('(?<![\\p{L}\\p{N}])(?:' + namedTags.join('|') + ')(?![\\p{L}\\p{N}])', 'giu') : undefined;
   const closures: { at: number; line: string }[] = [];
   for (const [n, speech] of spoken.entries()) {
-    if (!speech[1].startsWith('<Subject ')) continue;
-    const finish = speech.index! + speech[0].length;
+    if (!speech.subject.startsWith('<Subject ')) continue;
+    const finish = speech.end;
     // Do not mistake the next speaker's expression for this speaker's closure.
-    const next = body.slice(finish, spoken[n + 1]?.index ?? body.length).split(/\[Shot\s+\d+\]/i)[0].slice(0, 180);
+    const next = body.slice(finish, spoken[n + 1]?.clauseStart ?? body.length).split(/\[Shot\s+\d+\]/i)[0].slice(0, 180);
     const firstBeat = next.replace(/^[\s.,;:]+/, '').split(/(?<=[.!?])\s+/)[0];
     const closure = /\b(?:closes?|seals?|shuts?)\b[^.!?]{0,40}\b(?:lips|mouth)\b|\b(?:lips|mouth)\b[^.!?]{0,30}\b(?:closed|sealed|shut)\b|\b(?:closed|sealed|shut)\s+(?:lips|mouth)\b|\bstops speaking\b/i.exec(firstBeat);
     if (closure) {
@@ -529,11 +606,11 @@ function closeVisibleSpeakers(prompt: string): string {
       // the cast), do not mistake their lip closure for this speaker's.
       const apparent = /(?:^|,\s*)([A-Z][\p{L}\p{M}'’-]+(?: [A-Z][\p{L}\p{M}'’-]+)*)\s*(?:(?:keeps?|rests?|remains?)\s+(?:his|her|their)\s*)?$/u.exec(prefix.trim())?.[1];
       const unknownActor = apparent && !/^(?:He|She|They|It|Then|After|Now|The)$/i.test(apparent);
-      if (explicit ? explicit.subject === speech[1] : !unknownActor) continue;
+      if (explicit ? explicit.subject === speech.subject : !unknownActor) continue;
     }
     const punctuation = /^[.,;:!?]/.exec(body.slice(finish))?.[0] ?? '';
     const at = finish + punctuation.length;
-    closures.push({ at, line: ' ' + speech[1] + ' closes their lips and listens silently.' + (/^\S/.test(body.slice(at)) ? ' ' : '') });
+    closures.push({ at, line: ' ' + speech.subject + ' closes their lips and listens silently.' + (/^\S/.test(body.slice(at)) ? ' ' : '') });
   }
   let amended = body;
   for (const closure of closures.reverse()) amended = amended.slice(0, closure.at) + closure.line + amended.slice(closure.at);
@@ -543,12 +620,12 @@ function closeVisibleSpeakers(prompt: string): string {
   if (visibleCount > 1 && spoken.length && !alreadyListening) {
     // Place this after the first visible speaker's completed action, so the
     // native closure stays adjacent to its line and a repeat approval is stable.
-    const amendedSpeech = utterances(amended);
-    const firstIndex = amendedSpeech.findIndex(line => line[1].startsWith('<Subject '));
+    const amendedSpeech = nativeSpeech(amended, expected[0], known);
+    const firstIndex = amendedSpeech.findIndex(line => line.subject.startsWith('<Subject '));
     if (firstIndex >= 0) {
       const first = amendedSpeech[firstIndex];
-      const finish = first.index! + first[0].length;
-      const after = amended.slice(finish, amendedSpeech[firstIndex + 1]?.index ?? amended.length).split(/\[Shot\s+\d+\]/i)[0];
+      const finish = first.end;
+      const after = amended.slice(finish, amendedSpeech[firstIndex + 1]?.clauseStart ?? amended.length).split(/\[Shot\s+\d+\]/i)[0];
       // Never move into the next dialogue or cut if native prose omitted punctuation.
       const firstAction = /^[\s.,;:]*[^.!?\n]+[.!?]/.exec(after)?.[0] ?? after.trimEnd();
       const at = finish + firstAction.length;
@@ -556,7 +633,7 @@ function closeVisibleSpeakers(prompt: string): string {
       amended = amended.slice(0, at) + instruction + (/^\S/.test(amended.slice(at)) ? ' ' : '') + amended.slice(at);
     }
   }
-  if (visibleCount && !spoken.some(line => line[1].startsWith('<Subject '))) {
+  if (visibleCount && !spoken.some(line => line.subject.startsWith('<Subject '))) {
     const silentLips = /\b(?:lips|mouths?)\b[^.!?\n]{0,40}\b(?:closed|sealed|shut)\b|\b(?:closed|sealed|shut)\s+(?:lips|mouths?)\b/i.test(prose);
     if (!silentLips) amended = amended.replace(/(\[Shot\s+1\](?:\s*At\s+00:00(?:\.000)?,)?)/i, '$1 Visible characters remain silent, with lips gently closed.');
   }
@@ -565,7 +642,7 @@ function closeVisibleSpeakers(prompt: string): string {
 
 /** Assemble canonical bindings before displaying/approving Forge's original body. */
 export function prepareBoundPrompt(prompt: string, take: MovieDirectorTake, seconds: number): string {
-  const prepared = closeVisibleSpeakers(checkedBoundPrompt(prompt, take, seconds, true));
+  const prepared = closeVisibleSpeakers(checkedBoundPrompt(prompt, take, seconds, true), take.prompt);
   // Recheck the exact final text after this deterministic addition.
   checkedBoundPrompt(prepared, take, seconds, false);
   return prepared;

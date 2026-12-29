@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { addScene, completeItem, lockMovieLine, manifestProblem, newMovie, reviseItem, setBrief, setSceneInputs, setShotModel, type MovieManifest } from './movieManifest';
 import { applyPlan } from './movieStory';
-import { checkManualScenePrompt, editScenePrompt, forgeCanvas, forgedPatch, ltxForgeRequest, sceneBrief, sceneForgeJob, sceneForgeRequest, sceneWriter } from './movieForge';
+import { BoundPromptRejected, rejectedBoundPatch, checkManualScenePrompt, editScenePrompt, forgeCanvas, forgedPatch, ltxForgeRequest, sceneBrief, sceneForgeJob, sceneForgeRequest, sceneWriter } from './movieForge';
 import { boundContext, boundReady, shotHandoff, shotPrompt } from './movieSegments';
 
 vi.mock('@tauri-apps/api/core', async original => ({ ...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn() }));
@@ -276,4 +276,26 @@ it('bound manual prompts change only matching unlocked dialogue and retain inval
   expect(brief.items.find(scene => scene.id === 'seg-1')).toMatchObject({ text: 'The couple finds their room.', forged: undefined, draft: undefined, forgedFrom: undefined, directorIssue: undefined });
   expect(sceneForgeRequest(brief, 'seg-1', settings)).toHaveProperty('request');
   expect(vi.mocked(invoke)).not.toHaveBeenCalled();
+});
+
+
+it('a paid native response refused only by the local checker is kept for editing, never sealed or automatically rewritten', async () => {
+  const film = boundFilm(), scene = film.items.find(item => item.id === 'seg-1')!;
+  const raw = nativeResponse.replace('That key is not mine.', 'That is a changed line.');
+  vi.mocked(invoke).mockResolvedValue({ simple_prompt: raw, warnings: [] });
+  const job = sceneForgeJob(film, scene.id, settings);
+  if ('blocked' in job) throw new Error(job.detail ?? job.blocked);
+  let refusal: BoundPromptRejected | undefined;
+  try { await job.run('http://backend', '/env', 'native-rejected'); }
+  catch (error) { if (error instanceof BoundPromptRejected) refusal = error; else throw error; }
+  expect(refusal?.prompt).toBe(raw);
+  const held = reviseItem(film, scene.id, rejectedBoundPatch(scene, refusal!, refusal!.message));
+  expect(held.items.find(item => item.id === scene.id)).toMatchObject({ text: raw, draft: scene.text, directorIssue: expect.any(String) });
+  expect(manifestProblem(held)).toBeUndefined();
+  expect(checkManualScenePrompt(held, scene.id)).toBe(held);
+  expect(boundReady(held, held.items.find(item => item.id === scene.id)!)).toBe(false);
+  expect(shotHandoff(held, scene.id, { name: 'H3', path: '/models/h3.safetensors' }, false, p => p)).toHaveProperty('blocked');
+  const fixed = checkManualScenePrompt(editScenePrompt(held, scene.id, nativeResponse), scene.id);
+  expect(boundReady(fixed, fixed.items.find(item => item.id === scene.id)!)).toBe(true);
+  expect(vi.mocked(invoke).mock.calls.filter(c => c[0] === 'native_forge')).toHaveLength(1);
 });

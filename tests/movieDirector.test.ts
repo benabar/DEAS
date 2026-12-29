@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { directorBindings, directorInputs, movieDirectorTake, prepareBoundPrompt, validateBoundPrompt } from '../src/lib/movieDirector.ts';
+import { directorBindings, directorInputs, directorSpeech, movieDirectorTake, prepareBoundPrompt, validateBoundPrompt } from '../src/lib/movieDirector.ts';
 import type { WizardVideoRef } from '../src/lib/wizards.ts';
 import { addScene, lockMovieLine, manifestProblem, newMovie, reviseItem, type MovieManifest, setMovieRefmods, setSceneInputs } from '../src/lib/movieManifest.ts';
 import { chainHandoff, chainOf } from '../src/lib/movieChainRun.ts';
@@ -527,4 +527,45 @@ test('silent on-screen cast and voice-over need closed lips, but empty aerials d
   assert.doesNotMatch(voicedPrompt, /Voice-over closes/);
   const aerial = boundContext(film, 'seg-1')!;
   assert.doesNotMatch(prepareBoundPrompt(aerial.take.prompt, aerial.take, aerial.seconds), /lips gently closed/);
+});
+
+
+test('native H3 spoken tags tolerate descriptive attributions, audio before or after S, names, newlines and repeated speakers', () => {
+  const film = make(), original = film.items.find(item => item.id === 'seg-1')!;
+  const extended = reviseItem(film, original.id, { dialogue: [
+    ...original.dialogue!, { ...original.dialogue![0], id: 'm2', line: 'Encore une fois.' },
+    { ...original.dialogue![0], id: 'm3', line: 'Et voilà.' },
+  ] });
+  const result = prepare(extended);
+  assert.ok('handoff' in result, JSON.stringify(result));
+  const take = result.handoff.directorTakes![0]!;
+  take.prompt = take.prompt.replaceAll('Mara', 'Dr Stupalacci').replaceAll('Théo', 'Elena');
+  const native = take.prompt
+    .replace('<Subject 1> (S1) says in their own voice:', 'Dr. Stupalacci turns to the camera, beaming with salesman enthusiasm, borrowing the delivery of <Audio 1> (S1). He says:')
+    .replace('<Subject 2> (S2) says in their own voice:', 'Elena, with a dry little smile, (S2) uses <Audio 2> and responds:\n')
+    .replace('<Subject 1> (S1) says in their own voice:', 'Dr. Stupalacci adds:')
+    .replace('<Subject 1> (S1) says in their own voice:', 'Then, with a tiny smile, continues:');
+  assert.doesNotThrow(() => validateBoundPrompt(native, take, 5));
+  const prepared = prepareBoundPrompt(native, take, 5);
+  assert.deepEqual(directorSpeech(prepared, take.prompt), directorSpeech(take.prompt));
+  assert.equal(prepareBoundPrompt(prepared, take, 5), prepared);
+  assert.equal(prepared.match(/closes their lips and listens silently/g)?.length, 4);
+  assert.throws(() => prepareBoundPrompt(native.replace('<Audio 1> (S1)', '<Audio 2> (S1)'), take, 5), /contradictory.*voice binding/);
+  assert.throws(() => prepareBoundPrompt(native.replace('Dr. Stupalacci adds:', 'Elena adds:'), take, 5), /approved Subject/);
+  assert.throws(() => prepareBoundPrompt(native.replace('(S2)', '(S1, S2)'), take, 5), /ambiguous or simultaneous/);
+  assert.throws(() => prepareBoundPrompt(native.replace('Dr. Stupalacci adds:', 'Back to the doorway:'), take, 5), /ambiguous repeated/);
+  assert.throws(() => prepareBoundPrompt(native.replace('Encore une fois.', 'Autres mots.'), take, 5), /spoken line/);
+});
+
+
+test('a direct S marker must not contradict a different explicitly speaking Subject', () => {
+  const film = plannedV4(), bound = boundContext(film, 'seg-8')!;
+  const original = v4ForgeText(7);
+  for (const phrase of ['<Subject 1> says to <Subject 2> (S1):', '<Subject 1> says while <Subject 2> (S1) listens:']) {
+    assert.throws(() => prepareBoundPrompt(original.replace('<Subject 2> (S1) says in their own voice:', phrase), bound.take, bound.seconds),
+      /contradictory explicit Subject and speech ID/);
+  }
+  for (const phrase of ['<Subject 2> (S1) says to <Subject 1>:', '<Subject 2> says while <Subject 1> listens (S1):']) {
+    assert.doesNotThrow(() => prepareBoundPrompt(original.replace('<Subject 2> (S1) says in their own voice:', phrase), bound.take, bound.seconds));
+  }
 });
