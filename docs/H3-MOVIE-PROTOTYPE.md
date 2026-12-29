@@ -1,12 +1,20 @@
 # Movie Maker REF2VA compiler feasibility
 
-## Decision
+## Movie Maker integration
 
-Develop the production feature inside DEAS. The existing Movie Maker owns the scene timeline, revision history, stale-result guards and assembly. Studio already owns the reference library and the native job compiler already emits the MiniMax H3 Director graph. A separate application could use the documented Agent API for discrete REF2VA takes and assembly. It would also have to own a second project format, asset placement, authentication, queue state, preview and revision handling. The isolated browser prototype in this branch uses the API-shaped fields to test the boundary without integrating either execution path.
+The port is based on official DEAS tag `v0.4.37` at `c94dc4032086cfed5648cdfd231e9d3f49d26699`. The deterministic REF2VA compiler runs in Movie Maker using saved projects, reference tiles, scene inputs, the timeline and Generate. The browser fixture remains available for isolated compiler experiments. The earlier Agent API regression still covers its own queue path.
 
-This port is based on official DEAS tag `v0.4.37` at `c94dc4032086cfed5648cdfd231e9d3f49d26699`. The browser preview remains isolated. The native regression passes its approved fixture through the stock Agent API queue handler, the durable spool, native preparation and confirmed HTTP submission.
+1. In **Idea and media**, add a permanent identity for each character. Open each relevant reference tile and select its character. Use image references for appearance and standalone audio references for voice. Associate a selected image RefMod with its character where appropriate.
+2. Open a scene in the timeline and enable **Structured dialogue**. Use the scene description for action, then choose a character and language for each authored line. Lock a line to protect its speaker, words, language and delivery. You can move locked lines up or down. Their order determines speech IDs and keeps the selected voice associated with its character.
+3. Expand **Final Director prompt** to inspect the effective prompt and any blocking diagnostic. **Make this shot** or **Make the movie** uses that compiled take. The existing seamless chain supplies the shared media order and its pinned previous clip to the continuation. Each structured step compiles its own lines and reference citations. Select individual scenes to review their prompts.
 
-## Audit
+The version-1 movie format accepts the new fields as optional. Projects and scenes without structured dialogue keep their existing generation path. The planner and Prompt Forge preserve structured scenes and legacy scenes with a locked line. If a proposed plan would reorder authored scenes, Movie Maker requires the order to be set in the timeline. A lock blocks changing or deleting a line until you explicitly unlock it. The scene editor can still move a locked line.
+
+Generate compares the compiled prompt, continuation action, ordered media and trims, and RefMods with the effective hand-off. After upload, Rust validates the approved payload against the intent and immutable Director graph. It validates again immediately before dispatch. The approval is scoped to the prompt and effective bindings. It does not record asset content hashes, model weights, or the full sampling preset. Blocking diagnostics are surfaced in the editor and operational validation failures go to shared Logs without the full prompt or asset paths.
+
+The structured profile supports H3 REF2VA with image and silent video guidance, standalone voice references, and associated image-only single-entry RefMods. Each voice needs an explicit owner and a speaking identity can have one voice reference. Shared files in a seamless chain need matching trims. H3 frame conditioning, synchronized video audio, song-reference scenes and LTX do not use this profile. Free prose still needs editorial review. The branch does not verify physical media properties, expanded RefMod labels or model conditioning inside the installed Director.
+
+## Original feasibility audit
 
 | Area | Finding | Production disposition |
 | --- | --- | --- |
@@ -31,7 +39,7 @@ The prototype uses a versioned JSON project containing characters, places, owned
 - The bounded REF2VA profile accepts at most one standalone voice per speaking character, silent 24 fps video motion references and image-only single-entry RefMods. It checks the H3 frame grid, cut times, timeline counts, conservative expanded RefMod budgets, clip trims and aggregate audio/video seconds. The 7,000-character cap is a conservative family setting. Dialogue uses on-screen speakers, scene-wide first-appearance speech IDs and one line per speech event.
 - Edits validate a candidate project before applying it. Locks identify fields by stable paths and block replacement of locked child values. Approval captures the serialized compile result. Mock capture refuses a stale or cross-scene approval and emits the same prompt and ordered reference fields. A reopen validates the saved schema and restores the approval only if it still matches the current scene.
 
-The preview compiler is TypeScript and limited to this fixture because it runs in the browser without a native runtime. Production must port authoritative validation and compilation to Rust, persist the extension in the Movie Maker store, keep the current local asset services, and compare the preview with the native result. Route blocking compiler diagnostics through DEAS Logs with operation and scene/job identity. Keep full prompt text and media details out of operational logs by default.
+The offline fixture compiler runs in a browser without the native runtime. It shares prompt formatting with the Movie Maker compiler. Its project model and approval simulator stay isolated from the saved Movie Maker format and job path.
 
 ### Run locally
 
@@ -51,7 +59,21 @@ python tools/h3-movie-prototype/verify_preview.py --url http://127.0.0.1:1420/to
 
 Pass `--chromium` to select an installed Chromium binary and `--screenshot` to record the initial board.
 
-## Director request verification
+## Movie Maker to Director regression
+
+The React integration renders Movie Maker and Generate, authors and locks lines in the scene editor, reverses the second conversation, sets a seamless transition and clicks **Make this shot**. It compares both previews with their prepared intents and checks identities, voice mapping, media ordering, the RefMod and the pinned continuation. The Rust test feeds the captured intents into the stock native prepare and submit path against a loopback ComfyUI stand-in. It inspects the actual `POST /prompt`, verifies the Director graph and rejects changed dialogue, references or continuation text. The standalone Rust test supplies its own fixtures when run without the capture.
+
+```sh
+export DEAS_MOVIE_DIRECTOR_UI_CAPTURE="$(pwd)/movie-ui-director-intents.json"
+npx vitest run src/features/studio/Workbench.wizard.test.tsx \
+  -t 'Movie Maker approves authored dialogue'
+cargo test --manifest-path src-tauri/Cargo.toml --locked --lib \
+  movie_director_accepts_unchanged_approved_intents_and_refuses_tampering -- --nocapture
+```
+
+The `MOVIE_UI_DIRECTOR_CAPTURE` lines show the requests sent to the loopback stand-in. No provider or paid API is needed.
+
+## Agent API request verification
 
 The frontend regression keeps [the checked-in cases](../tests/fixtures/h3_movie_director_cases.json) equal to the current compiler's approved and captured values. Four cases cover the café with a trimmed motion clip, reversed dialogue while the file bindings stay fixed, reversed cast with the newly numbered image/voice/RefMod selections, and the platform without the other characters or any RefMod. The compiler omits unused `refmods` before approval because DEAS v0.4.37 requires at least one entry when the field is present.
 
@@ -66,7 +88,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib \
 
 The `MOVIE_H3_DIRECTOR_CAPTURE` lines contain the Director requests captured from the four synthetic cases.
 
-## Verification on the branch
+## Initial port verification
 
 - The core suite passed 424 tests, including eight prototype tests. Five targeted Vitest files passed 110 tests covering Movie Maker, Movie Forge, the run path and stale results.
 - The standalone Chromium fixture passed its approval, edits, locks, save/reopen and narrow viewport checks. The production web build passed. The pinned Playwright 1.64.1 layout gate ran with the installed Chromium 156 and passed 605 checks across 12 tabs, including the negative control.
@@ -79,4 +101,4 @@ See the [Windows build and isolated engine procedure](H3-MOVIE-WINDOWS.md) for t
 
 1. Inspect the installed DEAS, ComfyUI and DaSiWa revisions, select an existing REF2VA model and listed VAEs, then probe authorized local assets and actual RefMod contents. Validate duration, frame rate, streams, trims and stable asset identities at the native boundary. Confirm read access to CGlide and any separate Prompt Check.
 2. Repeat the comparison with an authorized real ComfyUI/DaSiWa installation. Inspect the resolved labels and conditioning, including alias expansion and the missing/corrupt-bundle failure path. Check Unicode dialogue and no silent model, trim or file substitutions.
-3. Render the two takes locally, listen for voice-to-speaker, dialogue fidelity and intelligibility, and look for cast identity, absence of the waitress on the platform, wardrobe changes, camera timing and continuity. Check assembly and audio sync using the existing DEAS paths. Describe Linux and Windows native evidence independently before any production integration.
+3. Render the two takes locally, listen for voice-to-speaker, dialogue fidelity and intelligibility, and look for cast identity, absence of the waitress on the platform, wardrobe changes, camera timing and continuity. Check assembly and audio sync using the existing DEAS paths. Record Linux and Windows desktop runtime evidence independently.

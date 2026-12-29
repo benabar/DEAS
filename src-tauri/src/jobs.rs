@@ -1072,7 +1072,74 @@ pub(crate) const H3_REF2IMG_AUDIO_LAW: &str = "Invalid h3Edit.audioVae: a listed
 pub(crate) const H3_REF2IMG_AUDIO_ORPHAN_LAW: &str = "Invalid h3Edit.audioVae: it travels with h3Edit.ref2img, because it is the Director's component and the stock picture-edit arm has no audio VAE to load";
 pub(crate) const H3_REF2IMG_ROWS_SHAPE_LAW: &str = "Invalid h3Edit.refmods: is an array of {slot, name, strength, description?} rows, or absent entirely";
 
+const MOVIE_APPROVAL_ERROR: &str = "The prepared Movie Maker Director prompt or reference order changed. Prepare the scene again.";
+
+fn validate_movie_graph(intent: &Value, graph: &Value) -> Result<(), String> {
+    let Some(approval) = intent.get("movieApproval") else {
+        return Ok(());
+    };
+    let expected = approval["prompt"].as_str().ok_or(MOVIE_APPROVAL_ERROR)?;
+    let inputs = &graph["D"]["inputs"];
+    if graph["D"]["class_type"] != "MiniMaxH3Director"
+        || inputs["mode"] != "REF2VA"
+        || inputs["builder_state"] != ""
+        || inputs["prompt"].as_str() != Some(expected)
+    {
+        return Err(MOVIE_APPROVAL_ERROR.into());
+    }
+    let timeline: Value = serde_json::from_str(inputs["timeline_data"].as_str().unwrap_or(""))
+        .map_err(|_| MOVIE_APPROVAL_ERROR)?;
+    let media = approval["media"].as_array().ok_or(MOVIE_APPROVAL_ERROR)?;
+    let rows = timeline["items"].as_array().ok_or(MOVIE_APPROVAL_ERROR)?;
+    let mods = approval["refmods"].as_array().ok_or(MOVIE_APPROVAL_ERROR)?;
+    let actual_mods = timeline["refmods"].as_array();
+    let expected_mods: Vec<_> = mods.iter().map(|row| {
+        json!({"slot":row["slot"], "name":crate::jobs_video::refmod_bundle_name(row["name"].as_str().unwrap_or_default()),
+            "enabled":true, "strength":row["strength"], "description":row.get("description").cloned().unwrap_or(json!(""))})
+    }).collect();
+    if rows.len() != media.len()
+        || timeline["prompt_blocks"] != json!([])
+        || (if expected_mods.is_empty() { actual_mods.is_some() } else { actual_mods != Some(&expected_mods) })
+        || rows.iter().zip(media).enumerate().any(|(order, (row, item))| {
+            row["type"] != item["type"]
+                || row["value"] != item["file"]
+                || row["slot"] != item["slot"]
+                || row["order"] != order
+                || row["enabled"] != true
+                || row["media_mode"] != item["mediaMode"]
+                || row["trim_start"] != item["trimStart"]
+                || row["trim_end"] != item["trimEnd"]
+        })
+        || (intent["h3"]["continuity"]["sourceId"].as_str().is_some_and(|id| !id.is_empty())
+            && timeline["continuity"]["continuation_prompt"].as_str() != Some(expected))
+    {
+        return Err(MOVIE_APPROVAL_ERROR.into());
+    }
+    Ok(())
+}
+
 pub(crate) fn compile(i: &Value) -> Result<Value, String> {
+    if let Some(approval) = i.get("movieApproval") {
+        let prompt = approval["prompt"].as_str().ok_or(MOVIE_APPROVAL_ERROR)?;
+        if i["recipeId"] != "video-generation"
+            || i["family"] != "minimax-h3"
+            || i["h3"]["mode"] != "REF2VA"
+            || i["positivePrompt"] != prompt
+            || !prompt.starts_with("subject_definitions:\n")
+            || prompt.chars().count() > 7000
+            || !approval["media"].is_array()
+            || approval["media"] != i["h3"]["media"]
+            || !approval["refmods"].is_array()
+            || i["h3"].get("refmods").cloned().unwrap_or(json!([])) != approval["refmods"]
+        {
+            return Err(MOVIE_APPROVAL_ERROR.into());
+        }
+        let mut recipe = i.clone();
+        recipe.as_object_mut().unwrap().remove("movieApproval");
+        let graph = compile(&recipe)?;
+        validate_movie_graph(i, &graph)?;
+        return Ok(graph);
+    }
     if i.get("exactSize").is_some() {
         // The savers get it in `prepare`; every stage before them works on the whole canvas.
         crate::exact_size::validate(i)?;
@@ -4293,6 +4360,10 @@ impl Jobs {
             }
             if plan.consumed {
                 return Err("This native plan was already submitted; retries are forbidden".into());
+            }
+            if let Err(error) = validate_movie_graph(&plan.intent, &plan.graph) {
+                crate::logs::push(crate::logs::Source::Deas, &format!("WARN: Movie Maker Director validation refused plan {plan_id}"));
+                return Err(error);
             }
             plan.local_models.validate()?;
             plan.consumed = true;

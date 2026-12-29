@@ -1,3 +1,4 @@
+import { protectsScene } from './movieManifest.ts';
 /**
  * Movie Maker scene prompts through Prompt Forge (UX-22d7c): the planner decides the story, the scenes and which media go where; the
  * prompt each scene is generated with is then written by the scene model's own Prompt Forge writer — for MiniMax H3 the Director
@@ -51,7 +52,7 @@ export function forgePrint(m: MovieManifest, sceneId: string): string | undefine
 /** Whether a MiniMax H3 scene still has to go through Prompt Forge before it is made: never written, or written from something that changed. */
 export function needsForge(m: MovieManifest, sceneId: string): boolean {
   const scene = m.items.find(i => i.id === sceneId && i.kind === 'segment');
-  if (!scene || scene.locked || sceneFamily(m, scene) || !scene.text.trim()) return false;
+  if (!scene || protectsScene(scene) || sceneFamily(m, scene) || !scene.text.trim()) return false;
   if (scene.forged) return scene.draft !== undefined && forgePrint(m, sceneId) !== scene.forgedFrom;
   return !isH3Prompt(scene.text);
 }
@@ -173,6 +174,7 @@ export function ltxForgeRequest(m: MovieManifest, sceneId: string, s: SceneForge
 /** A scene's Prompt Forge write, whichever writer its model has; `run` does the call. */
 export function sceneForgeJob(m: MovieManifest, sceneId: string, s: SceneForgeSettings): { run: (endpoint: string, root: string, requestId: string) => Promise<H3Result> } | { blocked: 'noScene' | 'noText' | 'noWriter' } {
   const scene = m.items.find(i => i.id === sceneId);
+  if (scene && protectsScene(scene)) return { blocked: 'noWriter' };
   if (!scene || !sceneFamily(m, scene)) {
     const r = sceneForgeRequest(m, sceneId, s);
     return 'blocked' in r ? r : { run: (endpoint, root, id) => forgeScene(endpoint, root, r.request, id) };

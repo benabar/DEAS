@@ -306,6 +306,22 @@ pub fn problem(m: &Value) -> Option<&'static str> {
     if !positive(o.get("targetSeconds")) {
         return Some("bad target length");
     }
+    let mut cast = HashSet::new();
+    let mut owned_mods = HashSet::new();
+    if let Some(identities) = o.get("cast") {
+        if !identities.as_array().is_some_and(|rows| {
+            rows.len() <= 32 && rows.iter().all(|person| {
+                person["id"].as_str().is_some_and(|id| id_ok(id) && cast.insert(id))
+                    && person["name"].as_str().is_some_and(|name| !name.trim().is_empty() && name.chars().count() <= 80)
+                    && person.get("refmods").is_none_or(|mods| mods.as_array().is_some_and(|mods| {
+                        mods.len() <= 8 && mods.iter().all(|name| name.as_str().is_some_and(|name|
+                            !name.trim().is_empty() && name.chars().count() <= 300 && owned_mods.insert(name)))
+                    }))
+            })
+        }) {
+            return Some("bad movie identities");
+        }
+    }
     if let Some(pool) = o.get("media") {
         let ok = pool.as_array().is_some_and(|a| {
             let paths: HashSet<&str> = a.iter().filter_map(|x| x["path"].as_str()).collect();
@@ -318,6 +334,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                                 [
                                     "path",
                                     "media",
+                                    "characterId",
                                     "note",
                                     "role",
                                     "label",
@@ -332,6 +349,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                             }) && people_ok(o)
                         })
                         // The Director options every scene reference of this medium gets (as in Prompt Forge).
+                        && x.get("characterId").is_none_or(|v| v.as_str().is_some_and(|id| cast.contains(id)))
                         && opt_text(x.get("instructions"), 4000)
                         // `placedBy: "plan"`: the planner put it into scenes (a new plan may move it).
                         && x.get("placedBy").is_none_or(|v| v.as_str() == Some("plan"))
@@ -508,6 +526,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
             "continuous",
             "blend",
             "dialogue",
+            "scripted",
             "entry",
             "exit",
             "model",
@@ -575,7 +594,10 @@ pub fn problem(m: &Value) -> Option<&'static str> {
             }) {
                 return Some("bad shot family");
             }
+            let scripted = i["scripted"] == true;
+            if i.get("scripted").is_some() && !scripted { return Some("bad structured scene"); }
             if let Some(d) = i.get("dialogue") {
+                let mut line_ids = HashSet::new();
                 let ok = d.as_array().is_some_and(|a| {
                     a.len() <= MAX_DIALOGUE
                         && a.iter().all(|x| {
@@ -584,7 +606,12 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                                 .is_some_and(|c| (1..=80).contains(&c.chars().count()))
                                 && x.get("line")
                                     .and_then(Value::as_str)
-                                    .is_some_and(|l| (1..=1000).contains(&l.chars().count()))
+                                    .is_some_and(|l| (scripted || !l.is_empty()) && l.chars().count() <= 1000)
+                                && (x.get("id").is_some() || !scripted)
+                                && x.get("id").is_none_or(|v| v.as_str().is_some_and(|id| id_ok(id) && line_ids.insert(id)))
+                                && x.get("characterId").is_none_or(|v| v.as_str().is_some_and(|id| cast.contains(id)))
+                                && opt_text(x.get("language"), 40)
+                                && x.get("locked").is_none_or(|v| v == true && x.get("id").is_some())
                                 && x.get("delivery").is_none_or(|v| {
                                     v.as_str().is_some_and(|s| s.chars().count() <= 200)
                                 })

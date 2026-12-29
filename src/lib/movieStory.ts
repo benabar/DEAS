@@ -1,3 +1,4 @@
+import { hasAuthoredDialogue, protectsScene } from './movieManifest.ts';
 /**
  * Movie Maker story planning (UX-22d3, no endpoint call): the prompt that asks a Prompt Forge LLM for a structured plan, the strict
  * parser/validator of what comes back, a diff the user approves, and the application of an approved plan to the manifest. Locked and
@@ -370,12 +371,12 @@ function strippedInputs(m: MovieManifest, i: MovieItem, o: ApplyOptions): SceneI
 }
 /** The movie as a suggested plan sees it: its scenes in the plan's order, the placements it may redo taken out (what the planner reads and is checked against). */
 export function withoutPlanPlacements(given: MovieManifest, o: ApplyOptions): MovieManifest {
-  const m = o.order ? arrangeScenes(given, o.order) : given;
+  const m = o.order && !segs(given).some(hasAuthoredDialogue) ? arrangeScenes(given, o.order) : given;
   if (!o.replan) return m;
   return { ...m, items: m.items.map(i => i.kind !== 'segment' ? i : (({ inputs: _x, ...rest }) => { const inputs = strippedInputs(m, i, o); return inputs ? { ...rest, inputs } : rest; })(i)) };
 }
 /** A scene the plan does not change: locked, or made while made scenes are kept. */
-const untouched = (i: MovieItem, o: ApplyOptions) => !!i.locked || (!o.rewriteMade && i.state === 'done');
+const untouched = (i: MovieItem, o: ApplyOptions) => protectsScene(i) || (!o.rewriteMade && i.state === 'done');
 /** Scenes a suggestion may not drop: untouched ones and ones holding the user's media. */
 const keeps = (i: MovieItem, o: ApplyOptions = {}) => untouched(i, o) || !!i.inputs;
 /** The plan on the scenes it lands on (paired by position): next to a scene with an LTX model a seamless join is a cut, as applying it makes it. */
@@ -436,7 +437,10 @@ export function planRows(given: MovieManifest, raw: StoryPlan, o: ApplyOptions =
  * Changed items get a new revision; everything built from them is marked stale.
  */
 export function applyPlan(m: MovieManifest, raw: StoryPlan, o: ApplyOptions = {}): MovieManifest {
-  if (o.order) return applyPlan(arrangeScenes(m, o.order), raw, { ...o, order: undefined });
+  if (o.order) {
+    if (segs(m).some(hasAuthoredDialogue)) return m;
+    return applyPlan(arrangeScenes(m, o.order), raw, { ...o, order: undefined });
+  }
   const plan = fitPlan(m, raw);
   let next = m;
   let story = next.items.find(i => i.kind === 'story');
@@ -486,7 +490,7 @@ export function applyPlan(m: MovieManifest, raw: StoryPlan, o: ApplyOptions = {}
   }
   next = cutForeignSeams(next);
   // Media kept in every scene go into every scene the plan made or changed (made scenes stay as they are).
-  next = ensureEverywhere(next, i => i.state !== 'done').movie;
+  next = ensureEverywhere(next, i => i.state !== 'done' && !protectsScene(i)).movie;
   const total = Math.round(segs(next).reduce((a, i) => a + (i.seconds ?? 0), 0) * 1000) / 1000;
   return staleMovedScenes(m, total > 0 ? { ...next, targetSeconds: total } : next);
 }

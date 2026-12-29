@@ -1,4 +1,4 @@
-import { applyRefPrefill } from './h3Prompt.ts';
+import { directorPrompt, directorDialogue } from './movieDirector.ts';
 import { videoFrames } from './videoIntent.ts';
 import families from '../families/builtin.json' with { type: 'json' };
 
@@ -279,16 +279,13 @@ function compile(project: Project, scene: Scene): Compiled {
     });
     const speech = shot.lines.map(line => {
       const person = people.find(item => item.id === line.speaker)!;
-      return `${subject(line.speaker)} (${speakers.get(line.speaker)}) says in ${person.voice}: <d>[${line.language}] ${line.words}</d>`;
+      return directorDialogue(subject(line.speaker), speakers.get(line.speaker)!, person.voice, line.language, line.words);
     });
     return `[Shot ${i + 1}] ${i ? `At ${timestamp(shot.at)}, the camera cuts. ` : ''}${shot.camera}. ${shot.action}. ${[...acting, ...speech].join(' ')}`.trim();
   });
-  queue.positivePrompt = applyRefPrefill(`${scene.look}. ${scene.action} at ${subject(place.id)}.\n\n${shots.join('\n\n')}`, {
-    subject_definitions: definitions.join('\n'),
-    summary: `[reference generation${queue.audio.length ? ' + audio reference' : ''}] ${scene.action} at ${subject(place.id)}.`,
-    retention_analysis: retention.join('\n'),
-    overall_soundscape: scene.soundscape,
-  });
+  queue.positivePrompt = directorPrompt(`${scene.look}. ${scene.action} at ${subject(place.id)}.\n\n${shots.join('\n\n')}`,
+    definitions, `[reference generation${queue.audio.length ? ' + audio reference' : ''}] ${scene.action} at ${subject(place.id)}.`,
+    retention, scene.soundscape);
   requireValue(Array.from(queue.positivePrompt).length <= maxPromptChars, at, `compiled prompt exceeds ${maxPromptChars} characters`);
   if (refmods.length) queue.refmods = refmods;
   const lanes = ['<Picture ', '<Video ', '<Audio ', '<RefMod '];

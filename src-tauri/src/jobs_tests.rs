@@ -10081,3 +10081,40 @@ async fn an_exact_size_reaches_the_savers_and_needs_the_updated_backend() {
     i["exactSize"]["height"] = json!(1000);
     assert!(compile(&i).unwrap_err().contains("exactSize"));
 }
+
+#[tokio::test]
+async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering() {
+    // When supplied, these are the exact intents captured by the Movie Maker
+    // and Workbench interface regression at the IPC boundary.
+    let intents = if let Some(path) = std::env::var_os("DEAS_MOVIE_DIRECTOR_UI_CAPTURE") {
+        serde_json::from_slice::<Vec<Value>>(&std::fs::read(path).unwrap()).unwrap()
+    } else {
+        let mut intent = crate::jobs_video::tests::h3();
+        let prompt = "subject_definitions:\n<Subject 1> is Mara.\n\nsummary:\nMara waits.\n\nretention_analysis:\nKeep the setting.\n\ndetailed_description:\n<Subject 1> (S1) says: <d>[French] On y va.</d>\n\noverall_soundscape:\nRain.\n\nnon_diegetic_music:\nN/A";
+        let media = json!([{"type":"image","file":"deas-inputs/mara.png","slot":0}]);
+        intent["positivePrompt"] = json!(prompt);
+        intent["h3"]["mode"] = json!("REF2VA");
+        intent["h3"]["references"] = json!([]);
+        intent["h3"]["media"] = media.clone();
+        intent["movieApproval"] = json!({"prompt":prompt,"media":media,"refmods":[]});
+        vec![intent]
+    };
+    assert!(!intents.is_empty());
+    for (index, intent) in intents.into_iter().enumerate() {
+        let approved = intent["movieApproval"]["prompt"].clone();
+        let mut altered = intent.clone();
+        altered["positivePrompt"] = json!("Rewritten without approval");
+        assert!(compile(&altered).unwrap_err().contains("again"));
+        let mut altered = intent.clone();
+        altered["h3"]["media"][0]["file"] = json!("deas-inputs/different.png");
+        assert!(compile(&altered).unwrap_err().contains("again"));
+        if intent["h3"]["continuity"]["sourceId"].as_str().is_some_and(|id| !id.is_empty()) {
+            let mut altered = intent.clone();
+            altered["h3"]["continuity"]["action"] = json!("Changed raccord");
+            assert!(compile(&altered).unwrap_err().contains("again"));
+        }
+        let post = capture_h3_prompt_post(intent).await;
+        assert_eq!(post["prompt"]["D"]["inputs"]["prompt"], approved);
+        println!("MOVIE_UI_DIRECTOR_CAPTURE {}", json!({"step":index,"director":post["prompt"]["D"]}));
+    }
+}

@@ -1,3 +1,5 @@
+import { MovieDialogueEditor, MovieIdentities, MovieMediaIdentity } from './MovieDirectorEditor';
+import { hasAuthoredDialogue, protectsScene } from '../../lib/movieManifest';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -328,7 +330,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     if (referenceMode && !track) { setError(t('wizards.movie.music.trackUnknown')); return false; }
     const cur = movieRef.current;
     const r = shotHandoff(cur, id, { name: videoModel.name, path: videoModel.path }, run, convertFileSrc, env, track);
-    if ('blocked' in r) { setError(r.detail ? `${t(r.blocked)} ${r.detail}` : t(r.blocked)); return false; }
+    if ('blocked' in r) { if (r.blocked === 'wizards.movie.shot.scriptError') logMovieNotice('director-validation-blocked'); setError(r.detail ? `${t(r.blocked)} ${r.detail}` : t(r.blocked)); return false; }
     const shot = cur.items.find(i => i.id === id && i.kind === 'segment');
     const found = chainOf(cur, id), isContinued = !!found && found.chain.ids[0] !== id;
     const sub = captureSceneSubmission((handoff ?? 0) + 1, draftRef.current, cur, epochsRef.current, [id], [shot?.seconds ? actualSeconds(cur, shot, isContinued) : undefined], run, origin, false, sceneCtxFor(cur));
@@ -344,7 +346,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const found = chainOf(cur, id);
     if (isGenBusy() || !onPrepare || !videoModel || !found) return false;
     const r = chainHandoff(cur, found.chain, found.index, { name: videoModel.name, path: videoModel.path }, run, convertFileSrc, env, referenceMode);
-    if ('blocked' in r) { setError(r.detail ? `${t(r.blocked)} ${r.detail}` : t(r.blocked)); return false; }
+    if ('blocked' in r) { if (r.blocked === 'wizards.movie.shot.scriptError') logMovieNotice('director-validation-blocked'); setError(r.detail ? `${t(r.blocked)} ${r.detail}` : t(r.blocked)); return false; }
     const sub = captureSceneSubmission((handoff ?? 0) + 1, draftRef.current, cur, epochsRef.current, found.chain.ids, r.actualSeconds, run, origin, true, sceneCtxFor(cur));
     if (!sub) { setError(t('wizards.movie.staleSubmission')); logMovieNotice('submission-stale'); return false; }
     setError(''); setNote(r.skipped ? t('wizards.movie.shot.skipped', { count: String(r.skipped) }) : forgeNote.current); forgeNote.current = '';
@@ -690,7 +692,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     for (const [k, seg] of plan.segments.entries()) {
       if (stopWriting.current) return null;
       const g = scenes[k];
-      if (!g || g.state === 'done' || g.locked) continue;
+      if (!g || g.state === 'done' || protectsScene(g)) continue;
       const r = sceneForgeJob(preview, g.id, settings);
       if ('blocked' in r) continue;
       setWriting({ kind: 'forge', n: k + 1, total: plan.segments.length, title: seg.title });
@@ -723,7 +725,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const req = crypto.randomUUID(); forgeRequest.current = req;
     try {
       const out = await r.run(endpoint!, root!, req);
-      if (draftRef.current !== startDraft || forgeRequest.current !== req || !still()) return;
+      if (draftRef.current !== startDraft || forgeRequest.current !== req || !still() || movieRef.current.items.some(i => i.id === id && protectsScene(i))) return;
       const text = out.simple_prompt?.trim();
       if (text) setSceneProposal({ id, forged: true, scene: { prompt: text.slice(0, promptLimit().maxChars), dialogue: [] } });
       else setError(t('wizards.movie.forge.empty'));
@@ -751,7 +753,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         setForging(id); const req = crypto.randomUUID(); forgeRequest.current = req;
         try {
           const out = await r.run(endpoint!, root!, req), prompt = out.simple_prompt?.trim();
-          if (draftRef.current !== startDraft || forgeRequest.current !== req || !still()) return false;
+          if (draftRef.current !== startDraft || forgeRequest.current !== req || !still() || movieRef.current.items.some(i => i.id === id && protectsScene(i))) return false;
           if (!prompt) { failed.push(id); continue; }
           const next = reviseItem(movieRef.current, id, forgedPatch(movieRef.current, id, prompt.slice(0, promptLimit().maxChars)));
           updateMovie(next, true); forgeTried.current.add(triedKey(id));
@@ -771,7 +773,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   const stopForge = () => { const id = forgeRequest.current; forgeRequest.current = ''; if (id && endpoint && root) void cancelForge(endpoint, root, id).catch(() => undefined); };
   // *Rewrite with the planner* on one scene: its story, neighbours and inputs; the answer is shown before it replaces anything.
   const rewriteScene = async (id: string) => {
-    if (!llmModel || !root || rewriting) return;
+    if (!llmModel || !root || rewriting || movieRef.current.items.some(i => i.id === id && protectsScene(i))) return;
     const startDraft = draftRef.current, cur = movieRef.current, still = sceneStill(id);
     const g = cur.items.find(i => i.id === id);
     const c = existingSceneContext(cur, id, g?.inputs ? inputsLine(g, !!sceneFamily(cur, g)) : 'none (text only)');
@@ -781,7 +783,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     setRewriting(id); setSceneProposal(null); setError('');
     try {
       const res = await requestScene(root, llmModel, c, context, nextPlannerId());
-      if (draftRef.current !== startDraft || !still()) return;
+      if (draftRef.current !== startDraft || !still() || movieRef.current.items.some(i => i.id === id && protectsScene(i))) return;
       if (res.scene) setSceneProposal({ id, scene: res.scene }); else setError(`${t('wizards.movie.plan.invalid')} ${res.errors.join(' ')}`);
     } catch (e) { if (draftRef.current === startDraft) setError(e instanceof Error ? e.message : String(e)); }
     finally { if (draftRef.current === startDraft) setRewriting(''); }
@@ -1188,7 +1190,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     window.addEventListener('deas:reveal-movie', show);
     return () => window.removeEventListener('deas:reveal-movie', show);
   });
-  const applyCheck = () => { if (!check?.plan) return; const plan = check.plan!; change(m => applyPlan(m, plan, { rewriteMade, ...checkOpts })); logMovieNotice('plan-applied'); setCheck(null); setRewriteMade(false); setNote(t('wizards.movie.plan.applied')); };
+  const applyCheck = () => { if (!check?.plan) return; if (checkOpts.order && movieRef.current.items.some(i => i.kind === 'segment' && hasAuthoredDialogue(i))) { setError(t('wizards.movie.identity.reorderProtected')); return; } const plan = check.plan!; change(m => applyPlan(m, plan, { rewriteMade, ...checkOpts })); logMovieNotice('plan-applied'); setCheck(null); setRewriteMade(false); setNote(t('wizards.movie.plan.applied')); };
   const startAsked = useRef(false);
   const toDescribe = (movie.media ?? []).filter(x => x.media !== 'audio' && !x.note?.trim()).length;
   /** The question about a planner on another machine comes here, once for everything the run sends: later nobody may be watching. */
@@ -1318,6 +1320,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         <textarea data-movie-story rows={4} maxLength={20000} value={brief.text} placeholder={t('wizards.movie.storyPlaceholder')} onChange={e => change(m => editItem(m, 'brief', e.target.value))}/></label></div>,
     // Empty, its *Add* is the one in the checklist.
     pool: <div key="pool" className={movie.media?.length ? undefined : 'movie-pool-empty'}>
+      <MovieIdentities movie={movie} onChange={change}/>
       <MovieMediaPool media={movie.media ?? []} scenes={poolScenes} usedIn={path => scenesUsing(movie, path)} roleOf={path => roleOf(movie, path)} planPlaced={path => movie.media?.find(x => x.path === path)?.placedBy === 'plan'} roots={mediaRoots} toSrc={convertFileSrc} describing={describing}
         open={panel?.kind === 'media' ? panel.path : undefined} onOpen={path => { setRefused([]); setPanel({ kind: 'media', path }); }}
         onAdd={items => change(m => addMedia(m, items))} onRemove={path => { change(m => dropMedia(m, path)); if (panel?.kind === 'media' && panel.path === path) setPanel(null); }}
@@ -1701,10 +1704,25 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
             <label className="forge-note movie-check"><input type="checkbox" data-movie-scene-sings checked={singsIn(movie, g)} disabled={!!g.locked || words === ''} onChange={e => change(m => reviseItem(m, g.id, { sings: e.target.checked ? undefined : false }))}/> {t('wizards.movie.song.sings')}</label>
           </div>; })()}
           <textarea aria-label={t('wizards.movie.plan.segPrompt')} data-movie-seg-prompt rows={3} maxLength={promptLimit().maxChars} disabled={!!g.locked} value={g.text} placeholder={t('wizards.movie.scene.promptPlaceholder')} onChange={e => change(m => editItem(m, g.id, e.target.value))}/>
+          {!familyOf(g) && <MovieDialogueEditor key={g.id} movie={movie} scene={g} onChange={change}/>}
+          {g.scripted && videoModel && (() => {
+            const found = chainOf(movie, g.id);
+            const model = { name: videoModel.name, path: videoModel.path };
+            const preview = found && found.chain.ids.length > 1
+              ? chainHandoff(movie, found.chain, found.index, model, false, convertFileSrc, env, referenceMode)
+              : shotHandoff(movie, g.id, model, false, convertFileSrc, env, track);
+            const take = 'handoff' in preview ? preview.handoff.directorTakes?.[found && found.chain.ids.length > 1 ? found.chain.ids.indexOf(g.id) : 0] : undefined;
+            return <details>
+              <summary className="forge-note">{t('wizards.movie.identity.finalPrompt')}</summary>
+              {take ? <textarea readOnly rows={8} data-movie-final-director value={take.prompt} aria-label={t('wizards.movie.identity.finalPrompt')}/>
+                : 'blocked' in preview ? <p className="forge-note">{t(preview.blocked)} {preview.detail}</p> : null}
+            </details>;
+          })()}
+
           {g.forged && <p className="forge-note" data-movie-scene-forged>{t('wizards.movie.forge.forged', { model: familyData(familyOf(g) ?? PLAN_FAMILY)?.name ?? '' })}</p>}
           <div className="wizards-row movie-button-group">
-            <button type="button" className="action-button" data-movie-scene-forge disabled={!!g.locked || !!rewriting || !!forgeBlocked || !g.text.trim()} title={forgeBlocked || t(familyOf(g) ? 'wizards.movie.forge.oneHintLtx' : 'wizards.movie.forge.oneHint')} onClick={() => void forgeOne(g.id)}>{t(rewriting === g.id ? 'wizards.movie.plan.busy' : 'wizards.movie.forge.one')}</button>
-            <button type="button" className="forge-ghost" data-movie-scene-rewrite disabled={!!g.locked || !!rewriting || !llmModel || !native || !root} title={!llmModel ? t('wizards.movie.plan.noModel') : t('wizards.movie.scene.rewriteHint')} onClick={() => void rewriteScene(g.id)}>{t(rewriting === g.id ? 'wizards.movie.plan.busy' : 'wizards.movie.scene.rewrite')}</button>
+            <button type="button" className="action-button" data-movie-scene-forge disabled={protectsScene(g) || !!rewriting || !!forgeBlocked || !g.text.trim()} title={forgeBlocked || t(familyOf(g) ? 'wizards.movie.forge.oneHintLtx' : 'wizards.movie.forge.oneHint')} onClick={() => void forgeOne(g.id)}>{t(rewriting === g.id ? 'wizards.movie.plan.busy' : 'wizards.movie.forge.one')}</button>
+            <button type="button" className="forge-ghost" data-movie-scene-rewrite disabled={protectsScene(g) || !!rewriting || !llmModel || !native || !root} title={!llmModel ? t('wizards.movie.plan.noModel') : t('wizards.movie.scene.rewriteHint')} onClick={() => void rewriteScene(g.id)}>{t(rewriting === g.id ? 'wizards.movie.plan.busy' : 'wizards.movie.scene.rewrite')}</button>
           </div>
           {sceneProposal?.id === g.id && <div className="wizards-step" data-movie-scene-proposal>
             <strong>{t(sceneProposal.forged ? 'wizards.movie.forge.proposal' : 'wizards.movie.scene.proposal')}</strong>
@@ -1713,7 +1731,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
             {sceneProposal.scene.dialogue.map((d, k) => <p key={k} className="forge-note">{t('wizards.movie.plan.line', { name: d.speaker, line: d.line })}</p>)}
             {sceneProposal.scene.exit && <p className="forge-note">{t('wizards.movie.plan.exit')} {sceneProposal.scene.exit}</p>}
             <div className="wizards-row movie-button-group">
-              <button type="button" className="action-button" data-movie-scene-proposal-apply disabled={!!g.locked} onClick={() => { const w = sceneProposal.scene, forged = !!sceneProposal.forged; change(m => reviseItem(m, g.id, forged ? forgedPatch(m, g.id, w.prompt) : { text: w.prompt, entry: w.entry ?? '', exit: w.exit ?? '', dialogue: w.dialogue, forged: undefined, draft: undefined, forgedFrom: undefined })); setSceneProposal(null); }}>{t('wizards.movie.plan.apply')}</button>
+              <button type="button" className="action-button" data-movie-scene-proposal-apply disabled={protectsScene(g)} onClick={() => { const w = sceneProposal.scene, forged = !!sceneProposal.forged; change(m => m.items.some(i => i.id === g.id && protectsScene(i)) ? m : reviseItem(m, g.id, forged ? forgedPatch(m, g.id, w.prompt) : { text: w.prompt, entry: w.entry ?? '', exit: w.exit ?? '', dialogue: w.dialogue, forged: undefined, draft: undefined, forgedFrom: undefined })); setSceneProposal(null); }}>{t('wizards.movie.plan.apply')}</button>
               <button type="button" className="forge-ghost" data-movie-scene-proposal-discard onClick={() => setSceneProposal(null)}>{t('wizards.movie.plan.discard')}</button>
             </div>
           </div>}
@@ -1762,6 +1780,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     </MoviePanel>; })()}
     {everywhereNote && <p className="error-message" role="alert" data-movie-everywhere-note>{t('wizards.movie.everywhereSkipped', { count: String(everywhereNote.scenes) })}</p>}
     {panelMedia && <MoviePanel kind="media" title={panelMedia.path.split(/[\\/]/).pop() ?? panelMedia.path} onClose={() => setPanel(null)}>
+      <MovieMediaIdentity movie={movie} path={panelMedia.path} onChange={change}/>
       <MovieMediaSettings family={allLtx ? 'ltx-2' : 'minimax-h3'} item={panelMedia} scenes={poolScenes} used={scenesUsing(movie, panelMedia.path)} current={roleOf(movie, panelMedia.path)} refused={refused} toSrc={convertFileSrc}
         onEverywhere={roleOf(movie, panelMedia.path) === 'reference' ? (on => { const { movie: next, skipped } = setEverywhere(movieRef.current, panelMedia.path, on); movieRef.current = next; setMovie(next); setDirty(true); setEverywhereNote(!on || !skipped.length ? undefined : { path: panelMedia.path, scenes: new Set(skipped.map(x => x.scene)).size }); }) : null}
         onDescribe={native && root && llmModel ? () => void describeAll(panelMedia.path) : null} describing={describing}

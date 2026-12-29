@@ -9,6 +9,13 @@ import { scanModels } from '../../lib/models';
 import { loadDiagnosticJobOutput, pollWorkbench, readCurrentWorkbench, readH3Session, runWorkbenchJob, stopWorkbench, stopWorkbenchJob, uploadInput, uploadMask, waitForWorkbenchJob } from '../../lib/jobs';
 import type { WizardHandoff } from '../../lib/wizards';
 
+import { useState } from 'react';
+import { MovieMaker } from '../wizards/MovieMaker';
+import { newMovie, setBrief, setSceneInputs } from '../../lib/movieManifest';
+import { applyPlan } from '../../lib/movieStory';
+import type { VideoIntentV1 } from '../../lib/videoIntent';
+import type { WizardRun } from '../../lib/wizards';
+
 const picture = { name: 'street.png', path: '/pics/street.png', src: 'asset://localhost//pics/street.png' };
 const reference: WizardHandoff = { n: 1, wizard: 'replace', strategy: 'reference', pipeline: 't2i', source: 'reference', model: { name: 'qwen.safetensors', path: '/m/q' }, picture,
   positive: 'Replace the red car with a blue bicycle. Keep everything else in the picture unchanged.', size: { width: 1216, height: 672 } };
@@ -1295,3 +1302,94 @@ test.each([['a single scene', nextShot, 'video-generation'], ['the music track',
   await new Promise(resolve => setTimeout(resolve, 100));
   expect(runWorkbenchJob).toHaveBeenCalledTimes(3);
 }, 30000);
+
+test('Movie Maker approves authored dialogue and sends the reordered screenplay through both Director steps', async () => {
+  const { props, view } = await videoWorkbench();
+  view.unmount();
+  const invokeBase=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if(command==='native_movie_list')return {movies:[],damaged:0};
+    if(command==='native_movie_keep_draft'||command==='native_movie_save')return 'movie-director';
+    return invokeBase(command,args);
+  });
+  const anna={ id:'actor-anna', name:'Anna', refmods:['fixture-anna'] }, ben={ id:'actor-ben', name:'Ben' };
+  const photos=[{ path:'/fixture/anna.png', media:'image' as const, characterId:anna.id },
+    { path:'/fixture/ben.png', media:'image' as const, characterId:ben.id }];
+  const voices=[{ path:'/fixture/anna.wav', media:'audio' as const, characterId:anna.id },
+    { path:'/fixture/ben.wav', media:'audio' as const, characterId:ben.id }];
+  let draft=applyPlan(setBrief(newMovie('movie-director', 'Conversation'), {story:'Two people greet each other.'}), {
+    lore:'A street at dusk.', segments:[
+      {title:'First take',prompt:'Anna and Ben meet on the street.',dialogue:[],continuous:false,seconds:5},
+      {title:'Second take',prompt:'They pause under a lamp.',dialogue:[],continuous:false,seconds:4},
+    ],
+  });
+  const imageAndVoice=[...photos,...voices];
+  draft={...draft,cast:[anna,ben],media:imageAndVoice,refmods:[{ name:'fixture-anna', strength:0.8, description:'Anna identity', kinds:['image'] }]};
+  for(const id of ['seg-1','seg-2']){
+    draft=setSceneInputs(draft,id,{refs:imageAndVoice.map(file=>({path:file.path,media:file.media,mediaMode:'video',second:0,strength:1,...(file.media==='audio'?{trimStart:0,trimEnd:3}:{})}))});
+  }
+  localStorage.setItem('deas.pref.wizards.movie.draft',JSON.stringify({movie:draft,dirty:false}));
+  localStorage.setItem('deas.pref.wizards.movie.kind',JSON.stringify({id:draft.id,kind:'film'}));
+  let serial=0;
+  vi.mocked(runWorkbenchJob).mockImplementation(async (base, intent) => ({...heldJob(`scripted-${++serial}`,'queued',base),intent}));
+  vi.mocked(pollWorkbench).mockImplementation(async()=>collection(await Promise.all(vi.mocked(runWorkbenchJob).mock.results.map(async(r,index)=>({
+    ...(await r.value),state:'succeeded' as const,outputRoot:'/out',
+    outputs:[{filename:`scripted-${index}.mp4`,subfolder:'video',type:'output' as const,format:'video/h264-mp4'}],
+  })))));
+  vi.mocked(readH3Session).mockResolvedValue(sessionClips);
+  function Journey(){
+    const [handoff,setHandoff]=useState<WizardHandoff>();
+    const [outcome,setOutcome]=useState<{n:number;error?:string;run?:WizardRun}>();
+    return <><MovieMaker models={h3Set} endpoint={props.endpoint} handoff={handoff?.n} outcome={outcome}
+      onPrepare={next=>setHandoff(old=>({...next,n:(old?.n??0)+1}))}/>
+      <Workbench {...props} wizard={handoff} onWizardApplied={(n,error,run)=>setOutcome({n,error,run})}/></>;
+  }
+  render(<I18nProvider><Journey/></I18nProvider>);
+  const click=(selector:string)=>fireEvent.click(document.querySelector(selector)!);
+  const el=<T extends HTMLElement>(selector:string)=>document.querySelector<T>(selector)!;
+  await waitFor(()=>expect(el('[data-movie-scene-card="seg-1"]')).toBeTruthy());
+  for(const id of ['seg-1','seg-2']){
+    click(`[data-movie-scene-card="${id}"]`);
+    click('[data-movie-scripted]');
+    click('[data-movie-script-add]');
+    click('[data-movie-script-add]');
+    const rows=[...document.querySelectorAll('[data-movie-script-line]')];
+    for(const [index,row] of rows.entries()){
+      fireEvent.change(row.querySelector('[data-movie-script-speaker]')!,{target:{value:index?ben.id:anna.id}});
+      fireEvent.change(row.querySelector('[data-movie-script-language]')!,{target:{value:'French'}});
+      fireEvent.change(row.querySelector('[data-movie-script-words]')!,{target:{value:index?'Bonsoir, Anna.':'Bonsoir, Ben.'}});
+      fireEvent.click(row.querySelector('[data-movie-script-lock]')!);
+      expect((row.querySelector('[data-movie-script-words]') as HTMLTextAreaElement).disabled).toBe(true);
+    }
+    expect(el<HTMLButtonElement>('[data-movie-scene-forge]').disabled).toBe(true);
+    expect(el<HTMLButtonElement>('[data-movie-scene-rewrite]').disabled).toBe(true);
+    if(id==='seg-2')fireEvent.click(rows[1].querySelector('[data-movie-script-up]')!);
+  }
+  fireEvent.change(el('[data-movie-transition="seg-2"]'),{target:{value:'seamless'}});
+  const previews=['seg-1','seg-2'].map(id=>{
+    click(`[data-movie-scene-card="${id}"]`);
+    return el<HTMLTextAreaElement>('[data-movie-final-director]').value;
+  });
+  click('[data-movie-scene-card="seg-1"]');
+  click('[data-movie-shot-make]');
+  await waitFor(()=>expect(runWorkbenchJob).toHaveBeenCalledTimes(2),{timeout:10000});
+  const sent=vi.mocked(runWorkbenchJob).mock.calls.map(call=>call[1] as unknown as VideoIntentV1);
+  expect(sent.map(intent=>intent.positivePrompt)).toEqual(previews);
+  const [first,second]=sent;
+  for(const intent of [first,second]){
+    if(intent.family!=='minimax-h3')throw new Error('Expected H3');
+    expect(intent.movieApproval?.prompt).toBe(intent.positivePrompt);
+    expect(intent.movieApproval?.refmods).toEqual([{slot:1,name:'fixture-anna',strength:0.8,description:'Anna identity'}]);
+    expect(intent.h3.media?.map(item=>item.file)).toEqual(['deas-inputs/anna.png','deas-inputs/ben.png','deas-inputs/anna.wav','deas-inputs/ben.wav']);
+  }
+  expect(first.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S1)');
+  expect(second.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S2)');
+  expect(second.positivePrompt.indexOf('Bonsoir, Anna.')).toBeLessThan(second.positivePrompt.indexOf('Bonsoir, Ben.'));
+  expect(submittedContinuity(1)).toMatchObject({sourceId:'take1',action:second.positivePrompt,useReferences:true});
+  const capture=(globalThis as {process?:{env:Record<string,string|undefined>}}).process?.env.DEAS_MOVIE_DIRECTOR_UI_CAPTURE;
+  if(capture){
+    const nodeFs='node:fs';
+    const {writeFileSync}=await import(/* @vite-ignore */ nodeFs);
+    writeFileSync(capture,JSON.stringify(sent));
+  }
+},30000);

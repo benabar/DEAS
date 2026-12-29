@@ -1,3 +1,4 @@
+import type { MovieIdentity } from './movieDirector.ts';
 /**
  * Movie Maker manifest core (UX-22d0): the versioned, bounded record of a movie — inputs, authored stages, segment items and their
  * results — plus the pure rules on it: validation, downstream staleness with a bounded rerun plan, revisions that keep old results,
@@ -52,6 +53,8 @@ export interface MovieItem {
   inputs?: SceneInputs;
   /** Segments only: spoken lines by speaker name, and the scene state the shot starts from / leaves behind. */
   dialogue?: MovieDialogue[];
+  /** Opt-in structured H3 dialogue. Older scenes keep their legacy prompt path. */
+  scripted?: true;
   entry?: string;
   exit?: string;
   /** Segments only: this shot's own diffusion model (its file name as the model list shows it) and LoRAs for that model; unset = the movie's default model, no LoRAs. A continued shot inherits both from the first shot of its chain. */
@@ -108,7 +111,10 @@ export interface MovieRender { source: 'movie' | 'generate'; model?: string; /**
 /** Generate's own bounds for Steps and CFG (Workbench `stepsField`/`cfgField`). */
 export const SAMPLING_LIMITS = { steps: [1, 150], cfg: [0, 30] } as const;
 export const MUSIC_TEXT_LIMITS = { lyrics: 4000, timed: 20000, language: 16, preset: 60, bpm: [10, 300], seconds: [1, 600] } as const;
-export interface MovieDialogue { speaker: string; line: string; delivery?: string }
+export interface MovieDialogue { speaker: string; line: string; delivery?: string; id?: string; characterId?: string; language?: string; locked?: true }
+/** Automated changes leave hand-authored scenes and locked lines with their original context. */
+export const hasAuthoredDialogue = (scene: MovieItem) => !!(scene.scripted || scene.dialogue?.some(line => line.locked));
+export const protectsScene = (scene: MovieItem) => !!scene.locked || hasAuthoredDialogue(scene);
 export type SceneMediaKind = 'image' | 'video' | 'audio';
 /** One file used as a frame or source: the path and what it is. */
 export interface SceneMedia { path: string; media: SceneMediaKind }
@@ -130,7 +136,7 @@ export interface SceneInputs { first?: SceneMedia; last?: SceneMedia; source?: S
 /** `placedBy: 'plan'`: the planner put it into its scenes, so a new suggested plan may place it again; without it, scenes holding it are the user's binding choice. */
 /** `everywhere`: a reference the user keeps in every scene (e.g. the main character), added to new and planned scenes too. */
 /** `instructions`/`who`/`whoAxis`/`boxes`: the Director options Prompt Forge gives a reference (what to take from it — required for *Custom* —, which characters and in which order); every scene reference of this medium gets them. */
-export interface MovieMedia { path: string; media: SceneMediaKind; note?: string; role?: MediaRole; label?: string; placedBy?: 'plan'; everywhere?: true; instructions?: string; who?: number[]; whoAxis?: 'y' | 'z' | 'none'; boxes?: { n: number; box: [number, number, number, number] }[] }
+export interface MovieMedia { path: string; characterId?: string; media: SceneMediaKind; note?: string; role?: MediaRole; label?: string; placedBy?: 'plan'; everywhere?: true; instructions?: string; who?: number[]; whoAxis?: 'y' | 'z' | 'none'; boxes?: { n: number; box: [number, number, number, number] }[] }
 /** The Director options a medium hands to its scene references. */
 export type MediaDirector = Pick<MovieMedia, 'label' | 'instructions' | 'who' | 'whoAxis' | 'boxes'>;
 const DIRECTOR_KEYS = ['label', 'instructions', 'who', 'whoAxis', 'boxes'] as const;
@@ -181,6 +187,7 @@ export interface MovieManifest {
   aspect: string;
   /** The movie's media pool (the story's pictures, clips and sound, not yet placed); scenes hold their own inputs. */
   media?: MovieMedia[];
+  cast?: MovieIdentity[];
   /** RefMods every MiniMax H3 scene gets behind its own (a scene with a first or last frame cannot take one). */
   refmods?: SceneRefMod[];
   /** Canvas and sampling for every shot (absent = the movie's own settings at the model's starting values). */
@@ -237,9 +244,12 @@ function itemProblem(i: unknown, ids: ReadonlySet<string>): string | undefined {
     if ((v.entry !== undefined && !textOk(v.entry)) || (v.exit !== undefined && !textOk(v.exit))) return `${at}: bad scene state`;
     if (v.model !== undefined && (typeof v.model !== 'string' || v.model.length < 1 || v.model.length > 300 || v.model.includes('\0'))) return `${at}: bad shot model`;
     if (v.family !== undefined && (!isSceneFamily(v.family) || v.model === undefined)) return `${at}: bad shot family`;
+    if (v.scripted !== undefined && v.scripted !== true) return `${at}: bad structured scene`;
     if (v.dialogue !== undefined && (!Array.isArray(v.dialogue) || v.dialogue.length > MOVIE_LIMITS.dialogue
-      || v.dialogue.some(d => !d || typeof d.speaker !== 'string' || d.speaker.length < 1 || d.speaker.length > 80 || typeof d.line !== 'string' || d.line.length < 1 || d.line.length > 1000 || (d.delivery !== undefined && (typeof d.delivery !== 'string' || d.delivery.length > 200))))) return `${at}: bad dialogue`;
-  } else if (v.seconds !== undefined || v.continuous !== undefined || v.dialogue !== undefined || v.entry !== undefined || v.exit !== undefined || v.model !== undefined || v.family !== undefined || v.blend !== undefined) return `${at}: seconds/continuity are segment-only`;
+      || v.dialogue.some(d => !d || typeof d.speaker !== 'string' || d.speaker.length < 1 || d.speaker.length > 80 || typeof d.line !== 'string' || (!v.scripted && d.line.length < 1) || d.line.length > 1000 || (d.id !== undefined && !idOk(d.id)) || (d.characterId !== undefined && !idOk(d.characterId))
+        || (d.language !== undefined && !optText(d.language, 40)) || (d.locked !== undefined && (d.locked !== true || !idOk(d.id)))
+        || (v.scripted && !idOk(d.id)) || (d.delivery !== undefined && (typeof d.delivery !== 'string' || d.delivery.length > 200))))) return `${at}: bad dialogue`;
+  } else if (v.seconds !== undefined || v.continuous !== undefined || v.scripted !== undefined || v.dialogue !== undefined || v.entry !== undefined || v.exit !== undefined || v.model !== undefined || v.family !== undefined || v.blend !== undefined) return `${at}: seconds/continuity are segment-only`;
   return undefined;
 }
 /** The first problem found, or undefined for a valid manifest (schema, bounds, dangling or cyclic dependencies). */
@@ -249,8 +259,15 @@ export function manifestProblem(m: unknown): string | undefined {
   if (v.version !== MOVIE_MANIFEST_VERSION) return 'unsupported manifest version';
   if (!idOk(v.id) || !textOk(v.title) || !textOk(v.aspect)) return 'bad manifest header';
   if (typeof v.targetSeconds !== 'number' || !(v.targetSeconds > 0) || !Number.isFinite(v.targetSeconds)) return 'bad target length';
+  if (v.cast !== undefined && (!Array.isArray(v.cast) || v.cast.length > 32
+    || v.cast.some(c => !c || !idOk(c.id) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > 80)
+    || v.cast.some(c => c.refmods !== undefined && (!Array.isArray(c.refmods) || c.refmods.length > MOVIE_LIMITS.refmods
+      || c.refmods.some(name => typeof name !== 'string' || !name.trim() || name.length > 300)))
+    || new Set(v.cast.flatMap(c => c.refmods ?? [])).size !== v.cast.flatMap(c => c.refmods ?? []).length
+    || new Set(v.cast.map(c => c.id)).size !== v.cast.length)) return 'bad movie identities';
+  const characterIds = new Set(v.cast?.map(c => c.id));
   if (v.media !== undefined && (!Array.isArray(v.media) || v.media.length > MOVIE_LIMITS.media || new Set(v.media.map(x => x?.path)).size !== v.media.length
-    || v.media.some(x => !mediaOk({ path: x?.path, media: x?.media }) || Object.keys(x).some(k => !['path', 'media', 'note', 'role', 'label', 'placedBy', 'everywhere', 'instructions', 'who', 'whoAxis', 'boxes'].includes(k)) || !!peopleProblem(x) || !optText(x.instructions, 4000) || (x.placedBy !== undefined && x.placedBy !== 'plan') || (x.everywhere !== undefined && x.everywhere !== true) || !optText(x.note, MOVIE_LIMITS.note)
+    || v.media.some(x => !mediaOk({ path: x?.path, media: x?.media }) || Object.keys(x).some(k => !['path', 'media', 'characterId', 'note', 'role', 'label', 'placedBy', 'everywhere', 'instructions', 'who', 'whoAxis', 'boxes'].includes(k)) || (x.characterId !== undefined && !characterIds.has(x.characterId)) || !!peopleProblem(x) || !optText(x.instructions, 4000) || (x.placedBy !== undefined && x.placedBy !== 'plan') || (x.everywhere !== undefined && x.everywhere !== true) || !optText(x.note, MOVIE_LIMITS.note)
       || (x.role !== undefined && !MEDIA_ROLES.includes(x.role)) || !optText(x.label, 40)))) return 'bad media pool';
   if (v.refmods !== undefined && !refmodsOk(v.refmods)) return 'bad RefMods';
   if (v.render !== undefined && renderProblem(v.render)) return 'bad render settings';
@@ -259,6 +276,10 @@ export function manifestProblem(m: unknown): string | undefined {
   const ids = new Set<string>();
   for (const i of v.items) { const id = (i as MovieItem | undefined)?.id; if (typeof id === 'string') { if (ids.has(id)) return `duplicate item id ${id}`; ids.add(id); } }
   for (const i of v.items) { const p = itemProblem(i, ids); if (p) return p; }
+  for (const i of v.items) {
+    const lineIds = i.dialogue?.flatMap(line => line.id ? [line.id] : []) ?? [];
+    if (new Set(lineIds).size !== lineIds.length || i.dialogue?.some(line => line.characterId !== undefined && !characterIds.has(line.characterId))) return 'bad dialogue identities';
+  }
   // Cycle check (depth-first with colours).
   const by = new Map(v.items.map(i => [i.id, i])), colour = new Map<string, 1 | 2>();
   const visit = (id: string): boolean => {
@@ -661,7 +682,7 @@ export function arrangeScenes(m: MovieManifest, o: SceneOrder): MovieManifest {
     return added.id;
   });
   // New scenes come first, so none of them takes the id of a dropped one.
-  for (const id of new Set(o.dropped)) if (own.has(id) && !taken.has(id) && !own.get(id)!.locked) next = removeSceneOnly(next, id);
+  for (const id of new Set(o.dropped)) if (own.has(id) && !taken.has(id) && !protectsScene(own.get(id)!)) next = removeSceneOnly(next, id);
   const now = next.items.filter(i => i.kind === 'segment'), landed = new Set(lands);
   const order = [...lands.map(id => now.find(i => i.id === id)!), ...now.filter(i => !landed.has(i.id))];
   const before = new Map(scenes.map((s, n) => [s.id, scenes[n - 1]?.id]));
@@ -766,6 +787,10 @@ export function reviseItem(m: MovieManifest, id: string, patch: Partial<Omit<Mov
   const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => JSON.stringify(patch[k]) !== JSON.stringify(cur[k]));
   if (!changed.length) return m;
   if (cur.locked && !force) throw new Error(`${cur.title || id} is locked; unlock it or approve the change first.`);
+  if (changed.includes('dialogue') && cur.dialogue?.some(line => line.locked &&
+    !patch.dialogue?.some(candidate => candidate.id === line.id && JSON.stringify(candidate) === JSON.stringify(line))) && !force) {
+    throw new Error('Unlock the dialogue before changing or removing it.');
+  }
   const stale = new Set(downstream(m, id));
   const text = patch.text ?? cur.text, n = cur.revision + 1;
   return { ...m, items: m.items.map(i => i.id === id
@@ -1000,4 +1025,37 @@ export function deliveredSeconds(m: MovieManifest, overlap = 0): number {
   const q = (x: number) => Math.round(x * 1000);
   const total = segs.reduce((a, s, n) => a + q(s.seconds ?? 0) - (n > 0 && s.continuous ? q(overlap) : 0), 0);
   return total / 1000;
+}
+
+export function lockMovieLine(m: MovieManifest, sceneId: string, lineId: string, locked: boolean): MovieManifest {
+  const scene = m.items.find(item => item.id === sceneId);
+  if (!scene || scene.locked || !scene.dialogue?.some(line => line.id === lineId)) return m;
+  return reviseItem(m, sceneId, { dialogue: scene.dialogue.map(line => line.id !== lineId ? line : { ...line, locked: locked ? true : undefined }) }, true);
+}
+
+export function assignMovieIdentity(m: MovieManifest, path: string, characterId?: string): MovieManifest {
+  if (characterId && !m.cast?.some(person => person.id === characterId)) throw new Error('Unknown movie identity.');
+  const used = scenesUsing(m, path);
+  if (m.items.some(scene => used.includes(scene.id) && scene.locked)) throw new Error('Unlock the scene before changing its reference identity.');
+  let next = { ...m, media: m.media?.map(file => file.path === path ? { ...file, characterId } : file) };
+  // The result and downstream film must become stale even when the file path stays the same.
+  if (m.media?.find(file => file.path === path)?.characterId !== characterId) {
+    const stale = new Set(used.flatMap(id => [id, ...downstream(m, id)]));
+    next = { ...next, items: next.items.map(item => stale.has(item.id) && item.state === 'done' ? { ...item, state: 'stale' } : item) };
+  }
+  return next;
+}
+
+export function assignMovieRefmod(m: MovieManifest, name: string, characterId?: string): MovieManifest {
+  if (characterId && !m.cast?.some(person => person.id === characterId)) throw new Error('Unknown movie identity.');
+  if (m.cast?.find(person => person.refmods?.includes(name))?.id === characterId) return m;
+  const project = m.refmods?.some(mod => mod.name === name);
+  const uses = m.items.filter(scene => scene.kind === 'segment' && (project || scene.inputs?.refmods?.some(mod => mod.name === name)));
+  if (uses.some(scene => scene.locked)) throw new Error('Unlock the scene before changing its RefMod identity.');
+  const stale = new Set(uses.flatMap(scene => [scene.id, ...downstream(m, scene.id)]));
+  return { ...m, cast: m.cast?.map(person => {
+    const refmods = (person.refmods ?? []).filter(mod => mod !== name);
+    if (person.id === characterId) refmods.push(name);
+    return { ...person, refmods: refmods.length ? refmods : undefined };
+  }), items: m.items.map(item => stale.has(item.id) && item.state === 'done' ? { ...item, state: 'stale' } : item) };
 }

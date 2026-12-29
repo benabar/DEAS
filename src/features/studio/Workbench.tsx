@@ -1,3 +1,5 @@
+import type { MovieDirectorTake } from '../../lib/movieDirector';
+import { logMovieNotice } from '../../lib/movieStoryRun';
 import { PromptTagOptions } from './PromptTagOptions';
 import { ImageReferencesManager } from './ImageReferencesManager';
 import { rememberH3ReferenceDraft, restoreH3ReferenceDraft } from './h3ReferenceDrafts';
@@ -1360,6 +1362,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
    latentUpscale:latentEnabled?learnedUpscale():regenerateEnabled?regenerateUpscale():undefined,ltxLatentModel:latentEnabled?latentModel:undefined,faceRefine:faceRefine.auto?faceRefineBlock:undefined,streamDecode,dials,dialSpan},vf,naming,out,nameOf,cont);
  }
  const wizardRunning=useRef(false);
+ const movieDirector=useRef<{ n:number; epoch:number; chain:boolean; takes:(MovieDirectorTake|null)[] }|null>(null);
  const draftAvailable=isVideo&&videoFamily==='minimax-h3'&&!continuityOn;
  const draftProblem=draftAvailable&&keepDraft&&(optionsPref.output?.container??'').startsWith('Animated')?t('studio.drafts.container'):'';
  const draftKept=draftAvailable&&keepDraft&&!draftProblem&&!beginner /* its switch is an Advanced control */;
@@ -1388,11 +1391,32 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
   try{
    const uploads=new Set<string>();
    const identify=(item:MediaItem,force=false)=>{const name=!force&&comfyName(item);if(name)return name;uploads.add(item.path!);return item.path!;};
-   const draft={...structuredClone(buildVideoIntent(videoFamily,naming,out,identify,cont)),seed:capturedSeed};
+   let draft={...structuredClone(buildVideoIntent(videoFamily,naming,out,identify,cont)),seed:capturedSeed};
+   const held = movieDirector.current;
+   const guarded = held && (step ? held.chain && moviePlan?.n === held.n : !held.chain && (held.epoch === draftEpoch.current || wizardRunning.current)) ? held.takes[step?.index ?? 0] : null;
+   if(guarded){
+    if(draft.family!=='minimax-h3' || draft.h3.mode!=='REF2VA' || JSON.stringify(draft.h3.refmods??[])!==JSON.stringify(guarded.refmods) || (step ? cont?.continuity.action!==guarded.prompt : positive!==guarded.prompt)){
+     throw new Error(t('wizards.movie.shot.scriptError'));
+    }
+    const expected=guarded.media.map(({path,...item})=>({...item,file:path}));
+    const actual=draft.h3.media??[];
+    if(actual.length!==expected.length || actual.some((item,n)=> {
+     const want=expected[n];
+     return item.type!==want.type||item.file!==want.file||item.slot!==want.slot||item.mediaMode!==want.mediaMode||
+       item.trimStart!==want.trimStart||item.trimEnd!==want.trimEnd||item.soundtrack;
+    }))throw new Error(t('wizards.movie.shot.scriptError'));
+    // Keep the approved script independent of Studio wildcard and prompt transforms.
+    draft={...draft,positivePrompt:guarded.prompt};
+   }
    const names=new Map(await Promise.all([...uploads.keys()].map(async path=>[path,await uploadInput(endpoint,path)] as const)));
    // Replace only upload placeholders in the captured draft, never rebuild from controls after awaits.
    const intent=JSON.parse(JSON.stringify(draft),(key,value:unknown)=>['image','file','sourceVideo','firstFrame','lastFrame'].includes(key)&&typeof value==='string'&&names.has(value)?names.get(value):value) as VideoIntentV1;
    if(!activeRun(ticket))return;
+   if(guarded && held!==movieDirector.current)throw new Error(t('wizards.movie.shot.scriptError'));
+   if(guarded && intent.family==='minimax-h3'){
+    const finalMedia=guarded.media.map(({path,...item})=>({...item,file:names.get(path)??path}));
+    Object.assign(intent,{movieApproval:{prompt:guarded.prompt,media:finalMedia,refmods:guarded.refmods}});
+   }
    admitted=true;
    const job=await runWorkbenchJob(endpoint,Object.freeze(intent),ticket.admissionEpoch);
    if(activeRun(ticket)){
@@ -1405,7 +1429,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
     else if(job.state==='failed'||job.state==='cancelled')movie.endStep();
    }
    return activeRun(ticket)?{job,intent}:undefined;
-  }catch(e){if(activeRun(ticket)){setError(e instanceof Error?e.message:String(e));movie.stopRunAll(moviePlan?.n);}}
+  }catch(e){if(activeRun(ticket)){if(movieDirector.current)logMovieNotice('director-run-blocked');setError(e instanceof Error?e.message:String(e));movie.stopRunAll(moviePlan?.n);}}
   finally{if(step)preparingStep.current=null;finishRun(ticket,admitted);}
  }
  // Re-attach the plan's pinned source to the current backend endpoint. The read happens only on an explicit run, keeps
@@ -2225,6 +2249,7 @@ const promptTools=forgeContext&&<>
   // rewrite the draft the user's next step is built from, and a chain that is only prepared would be run by the user's Run all.
   // A grid's restore still passes. A refused hand-over touches nothing, so an earlier one's pending start stays its own.
   if(userPlanRunning&&!(wizard.continuity&&wizard.run)&&!wizard.grid?.restore){wizardRefused.current=wizard.n;onWizardApplied?.(wizard.n,t('wizards.busy.plan'));return;}
+  movieDirector.current=null;
   wizardApplied.current=wizard.n;wizardJob.current=undefined;movie.reset();setWizardStart(undefined);setWizardMask(undefined);setHeldRun(undefined);
   if(wizard.source==='grid'){applyGridHandoff(wizard);return;}
   const fail=(key:string)=>{setError(t(key));onWizardApplied?.(wizard.n,t(key));};
@@ -2241,6 +2266,7 @@ const promptTools=forgeContext&&<>
   sourceEpoch.current++;setEditorSnapshot(undefined);setLayers([]);setMasked(false);setMediaSize(null);setBrowsed(null);setSelectedJob('');
   const draft=wizardDraft(wizard,comfyName);
   if(!draft){fail('wizards.handoff.model');return;}
+  if(wizard.directorTakes)movieDirector.current={n:wizard.n,epoch:draftEpoch.current,chain:!!wizard.continuity,takes:structuredClone(wizard.directorTakes)};
   setImageRefs(draft.imageRefs);setMedia(draft.media);
   if(draft.video){
    // Video hand-overs reset the other inputs; a Replace video step keeps its clip as the guide, a Movie Maker shot has none.

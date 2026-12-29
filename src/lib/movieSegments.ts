@@ -1,3 +1,4 @@
+import { movieDirectorTake, type MovieDirectorTake } from './movieDirector.ts';
 /**
  * Movie Maker segment stage (UX-22d4a): turns one planned shot into an ordinary MiniMax H3 draft for Generate — text-to-video, or
  * REF2VA with the shot's cast pictures as references — and records the finished clip on the manifest. Only shots that start a new take
@@ -188,6 +189,21 @@ export function shotPrompt(m: MovieManifest, shot: MovieItem, take: readonly Mov
  * The hand-over for one scene. `blocked` is an i18n key. The scene's frames, source clip and references go to Generate exactly as the
  * scene editor assigned them; with none the scene is plain text-to-video. `toSrc` makes a webview URL for a path.
  */
+export function structuredTakes(m: MovieManifest, shots: readonly MovieItem[], parts: SceneHandoffParts, mods: SceneRefMod[], hasTrack: boolean): (MovieDirectorTake | null)[] | undefined {
+  if (!shots.some(shot => shot.scripted)) return;
+  if (parts.pipeline !== 'ref2v' || shots.some(shot => sceneFamily(m, shot) || shot.inputs?.first || shot.inputs?.last || shot.inputs?.source) || hasTrack || songMode(m)) {
+    throw new Error('Structured dialogue requires H3 reference generation without a song or an endpoint frame.');
+  }
+  const takes = shots.map(shot => movieDirectorTake(m, shot, shots, parts.videoRefs, mods) ?? null);
+  const compiled = takes.find(take => take !== null)!;
+  // Make explicit trims part of the ordinary handover. Workbench checks the
+  // wire lanes against the prepared take before it uploads these files.
+  parts.videoRefs = parts.videoRefs?.map((ref, n) => {
+    const { trimStart, trimEnd } = compiled.media[n];
+    return { ...ref, trimStart, trimEnd };
+  });
+  return takes;
+}
 export function shotHandoff(m: MovieManifest, segmentId: string, defaultModel: { name: string; path: string }, run: boolean, toSrc: (path: string) => string, env?: ShotEnv, track?: { path: string; seconds: number }): ShotHandoff {
   const shot = m.items.find(i => i.id === segmentId && i.kind === 'segment');
   if (!shot) return { blocked: 'wizards.movie.shot.unknown' };
@@ -202,18 +218,21 @@ export function shotHandoff(m: MovieManifest, segmentId: string, defaultModel: {
   const { model, loras } = settings;
   const parts: ReturnType<typeof ltxParts> = ltx ? ltxParts(shot, toSrc) : sceneParts([shot], toSrc, takeRefmods(m, [shot]));
   if ('blocked' in parts) return parts;
-  const stray = strayRefmodTag(m, shot);
+  const stray = !shot.scripted && strayRefmodTag(m, shot);
   if (stray) return { blocked: 'wizards.movie.shot.refmodTag', detail: stray };
   const refmods = takeRefmods(m, [shot]), pictures = hasVisual(parts, refmods);
   const audio = track && (!songMode(m) || singsIn(m, shot)) ? shotAudio(m, shot, pictures, track, toSrc) : undefined;
   if (audio && 'blocked' in audio) return audio;
+  let directorTakes: ReturnType<typeof structuredTakes>;
+  try { directorTakes = structuredTakes(m, [shot], parts, refmods, !!track); }
+  catch (error) { return { blocked: 'wizards.movie.shot.scriptError', detail: (error as Error).message }; }
   const pipeline = audio && parts.pipeline !== 'ref2v' ? 'ref2v' : parts.pipeline;
   return {
     skipped: 0,
     handoff: {
       wizard: 'movie', strategy: shot.id, pipeline, source: 'movie', model,
       ...(parts.frames ? { frames: parts.frames } : {}), ...(parts.videoRefs ? { videoRefs: parts.videoRefs } : {}), ...(parts.source ? { sourceVideo: parts.source } : {}), ...(ltx ? { mixed: true as const } : {}), ...(parts.sourceStrength !== undefined ? { sourceStrength: parts.sourceStrength } : {}),
-      positive: withTriggers(shotPrompt(m, shot), sceneLoras(m, shot)), ...movieCanvas(m), ...renderSampling(m, shot, ltx ?? SHOT_FAMILY, model.name, defaultModel.name), seconds: shot.seconds, ...(ltx ? { fps: 24 } : { dials: sceneDials(m, shot), refmods }), run, ...(loras.length ? { loras } : {}), ...(audio ? audio : {}),
+      positive: directorTakes?.[0]?.prompt ?? withTriggers(shotPrompt(m, shot), sceneLoras(m, shot)), ...(directorTakes ? { directorTakes } : {}), ...movieCanvas(m), ...renderSampling(m, shot, ltx ?? SHOT_FAMILY, model.name, defaultModel.name), seconds: shot.seconds, ...(ltx ? { fps: 24 } : { dials: sceneDials(m, shot), refmods }), run, ...(loras.length ? { loras } : {}), ...(audio ? audio : {}),
     },
   };
 }

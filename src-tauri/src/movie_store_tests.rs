@@ -604,3 +604,22 @@ fn the_whole_movie_can_have_loras() {
         assert!(problem(&m).is_some());
     }
 }
+
+#[test]
+fn structured_dialogue_and_cast_round_trip_without_changing_the_manifest_version() {
+    let dir = private();
+    let mut movie = movie("film1");
+    movie["cast"] = json!([{"id":"actor-mara","name":"Mara","refmods":["fixture-mara"]}]);
+    movie["media"] = json!([{"path":"/fixture/mara.png","media":"image","characterId":"actor-mara"}]);
+    let segment = movie["items"].as_array_mut().unwrap().iter_mut()
+        .find(|item| item["kind"] == "segment").unwrap();
+    segment["scripted"] = json!(true);
+    segment["dialogue"] = json!([{
+        "id":"line-1","speaker":"Mara","characterId":"actor-mara","language":"French","locked":true,"line":"Prête ?"
+    }]);
+    let text = movie.to_string();
+    save(dir.path(), &text).unwrap();
+    assert_eq!(open(dir.path(), "film1").unwrap(), text);
+    movie["media"][0]["characterId"] = json!("missing");
+    assert_eq!(problem(&movie), Some("bad media pool"));
+}
