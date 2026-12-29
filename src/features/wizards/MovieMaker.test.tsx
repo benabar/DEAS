@@ -3374,7 +3374,7 @@ it('creates an isolated film and saves permanent ownership for explicitly select
     }
     fireEvent.click(q('[data-movie-media-add]'));
     for (const path of paths) {
-      fireEvent.click(screen.getByRole('button', { name: path.split('/').at(-1)!, exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: path.split('/').at(-1)! }));
       fireEvent.click(q('[data-video-role="movie"]'));
     }
     fireEvent.click(q('dialog.references-overlay header button'));
