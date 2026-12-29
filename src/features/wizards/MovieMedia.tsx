@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { MediaItem } from '../../lib/media';
 import type { MediaBulk, MediaDirector, MediaRole, MovieMedia as PoolItem } from '../../lib/movieManifest';
@@ -69,6 +69,7 @@ export function labelChip(t: (k: string, v?: Record<string, string>) => string, 
 export interface PoolScene { id: string; name: string }
 export interface MovieMediaProps {
   media: PoolItem[];
+  refMods?: { add: ReactNode; tiles: ReactNode[] };
   scenes: PoolScene[];
   /** Scene ids each medium is used in and its role there (read from the scenes' inputs). */
   usedIn: (path: string) => string[];
@@ -98,7 +99,7 @@ export interface MovieMediaProps {
 }
 
 /** Step 1's media: thrown in from Generate's own media panel; each card shows the whole picture, its note and where it is used. */
-export function MovieMediaPool({ media, scenes, usedIn, roleOf, planPlaced = () => false, roots, onAdd, onRemove, onOpen, onDropOnScene, onMove, onDescribe, describing, open, toSrc, selected = [], onSelect, onBulk, bulkNote = '', family }: MovieMediaProps) {
+export function MovieMediaPool({ media, refMods, scenes, usedIn, roleOf, planPlaced = () => false, roots, onAdd, onRemove, onOpen, onDropOnScene, onMove, onDescribe, describing, open, toSrc, selected = [], onSelect, onBulk, bulkNote = '', family }: MovieMediaProps) {
   const { t } = useI18n();
   const anchor = useRef<string | null>(null);
   const isSelected = (path: string) => selected.includes(path);
@@ -160,9 +161,10 @@ export function MovieMediaPool({ media, scenes, usedIn, roleOf, planPlaced = () 
   return <div className="movie-media" data-movie-media>
     <div className="movie-button-group" role="group">
       <button type="button" className="action-button" data-movie-media-add onClick={() => setPicking(true)}>{t('wizards.movie.media.add')}</button>
+      {refMods?.add}
       {onDescribe && <button type="button" className="forge-ghost" data-movie-media-describe disabled={describing || !pictures} title={t(pictures ? 'wizards.movie.media.describeHint' : 'wizards.movie.media.noPictures')} onClick={() => void onDescribe()}>{t(describing ? 'wizards.movie.media.describing' : 'wizards.movie.media.describe', { count: String(pictures) })}</button>}
     </div>
-    {!media.length && <p className="forge-note" data-movie-media-empty>{t('wizards.movie.media.empty')}</p>}
+    {!media.length && !refMods?.tiles.length && <p className="forge-note" data-movie-media-empty>{t('wizards.movie.media.empty')}</p>}
     {!!media.length && <p className="forge-note">{t('wizards.movie.media.dragHint')} {onSelect ? t('wizards.movie.media.selectHint') : ''}</p>}
     {onBulk && !!selected.length && <div className="movie-media-bulk" role="group" aria-label={t('wizards.movie.media.selected', { count: String(selected.length) })} data-movie-media-bulk>
       <strong className="movie-media-bulk-count">{t('wizards.movie.media.selected', { count: String(selected.length) })}</strong>
@@ -197,7 +199,7 @@ export function MovieMediaPool({ media, scenes, usedIn, roleOf, planPlaced = () 
       </div>
       {bulkNote && <p className="forge-note movie-media-bulk-note" role="status" data-movie-media-bulk-note>{bulkNote}</p>}
     </div>}
-    {!!media.length && <ul className="movie-media-grid">
+    {(!!media.length || !!refMods?.tiles.length) && <ul className="movie-media-grid">
       {media.map(x => { const used = usedIn(x.path), chip = labelChip(t, x, roleOf(x.path)); return <li key={x.path} className={`library-card movie-media-card${open === x.path ? ' is-selected' : ''}${isSelected(x.path) ? ' is-picked' : ''}${dropAt === x.path ? ' is-drop-target' : ''}`} data-movie-media-item={x.path} data-movie-media-slot={x.path}>
         <button type="button" className="movie-media-main" data-movie-media-open={x.path} aria-label={t('wizards.movie.media.openNamed', { name: fileName(x.path) })} title={t('wizards.movie.media.moveHint')}
           onPointerDown={e => startDrag(x, e)} onKeyDown={e => moveKey(x, e)} onClick={e => { if (!dragged.current) { if (onSelect && (e.ctrlKey || e.metaKey || e.shiftKey)) select(x.path, e.shiftKey); else onOpen(x.path); } dragged.current = false; }}>
@@ -216,6 +218,7 @@ export function MovieMediaPool({ media, scenes, usedIn, roleOf, planPlaced = () 
           onChange={() => undefined} onClick={e => { e.stopPropagation(); select(x.path, e.shiftKey); }}/></label>}
         <button type="button" className="movie-x movie-media-remove" data-movie-media-remove aria-label={t('wizards.movie.media.remove', { name: fileName(x.path) })} title={t('wizards.movie.media.remove', { name: fileName(x.path) })} onClick={() => onRemove(x.path)}>✕</button>
       </li>; })}
+      {refMods?.tiles}
     </ul>}
     {ghost && <span className="movie-drag-ghost" style={{ left: ghost.x + 12, top: ghost.y + 12 }} aria-hidden="true">{ghost.name}</span>}
     {picking && <ReferencesOverlay subtitle={t('wizards.movie.media.title')} pickerHint={t('studio.run.video.roles.pick')} onClose={() => setPicking(false)} onDropItems={test ? undefined : add}

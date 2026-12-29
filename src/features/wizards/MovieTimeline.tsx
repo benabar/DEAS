@@ -4,7 +4,7 @@ import { transitionOf, type MovieItem, type SceneTransition } from '../../lib/mo
 import { ReferenceThumbnail } from '../studio/ReferenceThumbnail';
 import { SceneInputMarks } from './SceneInputs';
 
-export type MoviePanelTarget = { kind: 'scene'; id: string } | { kind: 'music' } | { kind: 'film' } | { kind: 'media'; path: string } | null;
+export type MoviePanelTarget = { kind: 'scene'; id: string } | { kind: 'music' } | { kind: 'film' } | { kind: 'media'; path: string } | { kind: 'refmod'; name: string } | null;
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 /** The state a scene card shows: making now, marked to be made again (*Remake*), or its own state. */
 export const sceneState = (g: MovieItem, isRunning: boolean): string => isRunning ? 'running' : g.state === 'done' && g.remake ? 'remake' : g.state;

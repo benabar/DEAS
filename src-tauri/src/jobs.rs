@@ -1,6 +1,8 @@
 //! Native-owned classic diagnostic execution; never accepts a frontend graph.
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -6086,6 +6088,86 @@ pub async fn native_h3_refmods(base_url: String) -> Result<Value, String> {
     Ok(refmod_entries(
         &get(&client()?, &base, "dasiwa/refmods").await?,
     ))
+}
+
+/// Resolve only sidecars of selected bundles in the local backend's model folders.
+#[tauri::command]
+pub async fn native_movie_refmod_thumbnails(
+    app: tauri::AppHandle,
+    engine: tauri::State<'_, crate::install::Engine>,
+    base_url: Option<String>,
+    names: Vec<String>,
+) -> Result<BTreeMap<String, String>, String> {
+    use tauri::Manager;
+    if names.len() > 128 {
+        return Err("Too many RefMod thumbnail names".into());
+    }
+    if base_url
+        .as_deref()
+        .is_some_and(|base| LocalModels::owned(&engine, base).is_empty())
+    {
+        return Ok(BTreeMap::new());
+    }
+    let Ok(root) = engine.environment_root() else {
+        return Ok(BTreeMap::new());
+    };
+    let mut roots = vec![root.join("ComfyUI/models")];
+    roots.extend(crate::settings::read(&root)?.models.map(PathBuf::from));
+    let thumbnails = tauri::async_runtime::spawn_blocking(move || {
+        let roots: Vec<_> = roots
+            .iter()
+            .filter_map(|root| {
+                let root = dunce::canonicalize(root).ok()?;
+                let refmods = dunce::canonicalize(root.join("refmods")).ok()?;
+                (refmods.starts_with(root) && refmods.is_dir()).then_some(refmods)
+            })
+            .collect();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let path = refmod_sidecar(&roots, &name)?;
+                Some((name, path.to_str()?.to_owned()))
+            })
+            .collect::<BTreeMap<_, _>>()
+    })
+    .await
+    .map_err(|_| "RefMod thumbnail lookup stopped")?;
+    let scope = app.asset_protocol_scope();
+    Ok(thumbnails
+        .into_iter()
+        .filter(|(_, path)| scope.is_allowed(path))
+        .collect())
+}
+
+fn refmod_sidecar(roots: &[PathBuf], name: &str) -> Option<PathBuf> {
+    if !model_name(name) {
+        return None;
+    }
+    let stem = crate::jobs_video::refmod_bundle_name(name);
+    if stem.is_empty() {
+        return None;
+    }
+    for root in roots {
+        let bundle = root.join(format!("{stem}.safetensors"));
+        let Ok(bundle) = dunce::canonicalize(bundle) else {
+            continue;
+        };
+        if !bundle.starts_with(root) || !bundle.is_file() {
+            continue;
+        }
+        // The first local bundle by this name wins, even without an image.
+        for extension in ["png", "jpg", "jpeg", "webp", "PNG", "JPG", "JPEG", "WEBP"] {
+            let candidate = root.join(format!("{stem}.{extension}"));
+            let Ok(path) = dunce::canonicalize(candidate) else {
+                continue;
+            };
+            if path.parent() == bundle.parent() && path.starts_with(root) && path.is_file() {
+                return Some(path);
+            }
+        }
+        return None;
+    }
+    None
 }
 
 fn refmod_entries(v: &Value) -> Value {
