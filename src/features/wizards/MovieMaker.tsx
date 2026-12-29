@@ -769,7 +769,11 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
           const { text: prompt, forged: _f, ...from } = forgedPatch(preview, g.id, text);
           plan.segments[k] = { ...seg, prompt, forged: true, ...from };
           failures = 0;
-        } else refused('Prompt Forge returned no prompt.');
+        } else if (strict) {
+          throw new Error('Prompt Forge returned no prompt.');
+        } else {
+          warnings.push(`Scene ${k + 1}: Prompt Forge returned no prompt; the planner's text is used.`);
+        }
         for (const w of (Array.isArray(out.warnings) ? out.warnings : []).slice(0, 3)) if (typeof w === 'string') warnings.push(`Scene ${k + 1} (Prompt Forge): ${w.slice(0, 300)}`);
       } catch (e) {
         if (draftRef.current !== startDraft) return null;
