@@ -297,12 +297,17 @@ export function validateBoundPrompt(prompt: string, take: MovieDirectorTake, sec
   const cuts = (text: string) => [...text.matchAll(/\[Shot\s+(\d+)\]\s*(?:At\s+(\d+):(\d+(?:\.\d+)?))?/gi)];
   const shots = cuts(fields[3]), lockedCuts = cuts(expected[3]);
   let previous = 0;
-  if (!shots.length || shots[0].index !== 0 || shots.some((shot, n) => {
+  if (!shots.length || shots.some((shot, n) => {
     const time = shot[2] === undefined ? 0 : Number(shot[2]) * 60 + Number(shot[3]);
     const invalid = Number(shot[1]) !== n + 1 || (n ? time <= previous || time >= seconds : time !== 0);
     previous = time;
     return invalid;
   })) throw new Error('Prompt Forge returned missing, unordered or out-of-range internal shot times.');
+  // REF2VA allows an opening line of visual style before [Shot 1], never a spoken clause.
+  const preamble = fields[3].slice(0, shots[0].index);
+  if (/<\/?d>|\(\s*S\d+\s*(?:,\s*S\d+\s*)*\)/i.test(preamble)) {
+    throw new Error('Prompt Forge put dialogue or a speech ID before [Shot 1].');
+  }
   if (lockedCuts.length > 1 && (shots.length !== lockedCuts.length || lockedCuts.some((shot, n) => {
     const dialogueAt = (text: string, marks: typeof shots) => utterances(text.slice(marks[n].index, marks[n + 1]?.index)).map(line => line[0]);
     return shot[2] !== shots[n][2] || shot[3] !== shots[n][3] ||
