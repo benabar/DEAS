@@ -5,16 +5,74 @@ mod linux_startup;
 
 #[cfg(not(test))]
 fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        #[cfg(windows)]
+        rfd::MessageDialog::new()
+            .set_title("DEAS startup")
+            .set_description(error.to_string())
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(test))]
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    use deas::isolated_test::{self, Profile};
+    use tauri::Manager;
+
+    let launch = isolated_test::arguments(std::env::args_os().skip(1))?;
+    let isolated = launch.is_some();
+    if isolated { isolated_test::check_webview_overrides()?; }
     #[cfg(target_os = "linux")]
     linux_startup::normalize_umask();
     #[cfg(target_os = "linux")]
     linux_startup::configure();
     #[cfg(target_os = "linux")]
-    linux_startup::provide_gstreamer_plugins();
+    if !isolated { linux_startup::provide_gstreamer_plugins(); }
 
+    let mut context = tauri::generate_context!();
+    if isolated {
+        let config = context.config_mut();
+        config.identifier = format!("com.dasiwa.deas.isolated-test.{}", uuid::Uuid::new_v4().simple());
+        config.build.dev_url = None;
+        config.app.security.asset_protocol.scope = Default::default();
+        config.app.security.csp = Some(serde_json::from_value(serde_json::json!(
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; media-src 'self' data: blob: asset: http://asset.localhost; font-src 'self' data:; connect-src ipc: http://ipc.localhost 'self' asset: http://asset.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+        ))?);
+        config.app.security.dev_csp = config.app.security.csp.clone();
+    }
     tauri::Builder::default()
-        .setup(|app| {
-            use tauri::Manager;
+        .setup(move |app| {
+            if let Some(launch) = &launch {
+                let official = [app.path().data_dir()?, app.path().local_data_dir()?, app.path().config_dir()?, app.path().cache_dir()?]
+                    .map(|dir| dir.join(isolated_test::OFFICIAL_ID)).to_vec();
+                let profile = Profile::create(launch, app.path().app_data_dir()?, app.path().app_local_data_dir()?, official)?;
+                for path in profile.files() {
+                    app.asset_protocol_scope().allow_file(path)?;
+                }
+                deas::logs::attach_data_dir(&profile.data);
+                deas::logs::push(deas::logs::Source::Deas, "INFO: Isolated test session. Agent API, provider credentials and backend lifecycle are disabled.");
+                deas::media_index::attach(&profile.data);
+                app.state::<deas::jobs::Jobs>().initialize_history(&profile.data);
+                let script = format!("Object.defineProperty(window, '__DEAS_ISOLATED_TEST__', {{ value: Object.freeze({}) }});", profile.ui());
+                let webview = profile.webview.clone();
+                app.manage(profile);
+                tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                    .title("DEAS — ISOLATED TEST")
+                    .data_directory(webview)
+                    .disable_drag_drop_handler()
+                    .devtools(false)
+                    .on_navigation(|url| matches!(url.origin().ascii_serialization().as_str(),
+                        "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost")
+                        || (url.scheme() == "tauri" && url.host_str() == Some("localhost")))
+                    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                    .on_download(|_, _| false)
+                    .initialization_script(script)
+                    .build()?;
+                return Ok(());
+            }
             // The shared Engine Arc is the only authority admissions may consult for owned
             // backends and environments.
             deas::bind_resource_authority(app.state::<deas::install::Engine>().inner().clone());
@@ -89,10 +147,10 @@ fn main() {
         .manage(deas::FolderOperations::default())
         .manage(deas::jobs::Jobs::default())
         .manage(deas::projects::Projects::default())
-        .manage(deas::auth::AuthState::default().restore_saved())
+        .manage(if isolated { deas::auth::AuthState::default() } else { deas::auth::AuthState::default().restore_saved() })
         .manage(deas::downloads::DownloadEngine::default())
         .manage(deas::ModelScanEngine::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_commands(tauri::generate_handler![
             deas::spellcheck::native_spellcheck_status,
             deas::spellcheck::native_spellcheck_install,
             deas::spellcheck::native_spellcheck_check,
@@ -386,11 +444,15 @@ fn main() {
             deas::agent_api::settings_bridge::native_agent_defaults_read,
             deas::agent_api::settings_bridge::native_agent_defaults_write,
             deas::agent_api::settings_bridge::native_memory_write
-        ])
-        .build(tauri::generate_context!())
-        .expect("failed to build DEAS")
-        .run(|app, event| {
-            use tauri::Manager;
+        ], isolated))
+        .build(context)?
+        .run(move |app, event| {
+            if isolated {
+                if matches!(event, tauri::RunEvent::Exit) {
+                    app.state::<deas::jobs::Jobs>().flush_history();
+                }
+                return;
+            }
             if matches!(event, tauri::RunEvent::Ready) {
                 deas::video::install(app);
             }
@@ -409,6 +471,40 @@ fn main() {
                 let _ = app.state::<deas::downloads::DownloadEngine>().cancel();
             }
         });
+    Ok(())
+}
+
+#[cfg(not(test))]
+fn guard_commands(
+    handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+    isolated: bool,
+) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    use tauri::Manager;
+    move |invoke| {
+        if !isolated {
+            return handler(invoke);
+        }
+        let Some(profile) = invoke.message.webview_ref().try_state::<deas::isolated_test::Profile>() else {
+            invoke.resolver.reject("No isolated test profile is available.");
+            return true;
+        };
+        let args = match invoke.message.payload() {
+            tauri::ipc::InvokeBody::Json(value) => value,
+            _ => &serde_json::Value::Null,
+        };
+        let command = invoke.message.command();
+        if command == "native_forge" {
+            let result = profile.forge_replay(args);
+            invoke.resolver.respond(result.map_err(tauri::ipc::InvokeError::from));
+            return true;
+        }
+        if profile.permits(command, args) {
+            drop(profile);
+            return handler(invoke);
+        }
+        invoke.resolver.reject("This action is blocked in the isolated test profile.");
+        true
+    }
 }
 
 #[cfg(test)]

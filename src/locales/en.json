@@ -14,5 +14,15 @@
   "app.instrument": "A local-first creative instrument",
   "app.update": "Update available: {list}",
   "app.updateNodes": "DaSiWa nodes",
-  "app.dismiss": "Dismiss"
+  "app.dismiss": "Dismiss",
+  "app.isolated.title": "ISOLATED TEST MODE",
+  "app.isolated.webview": "WebView profile",
+  "app.isolated.endpointMissing": "No test backend selected",
+  "app.isolated.replay": "Recorded Forge responses",
+  "app.isolated.forgeBlocked": "Live Forge blocked",
+  "app.isolated.copy": "Imported copy",
+  "app.isolated.launch": "Launch with --test-backend and --test-model to prepare a scene.",
+  "app.isolated.missingModel": "The selected H3 model is absent from the test backend inventory.",
+  "app.isolated.renderBlocked": "Rendering is blocked in the isolated test profile. Use Prepare in Generate.",
+  "app.isolated.studio": "Studio"
 }

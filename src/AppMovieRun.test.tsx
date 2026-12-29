@@ -26,3 +26,22 @@ test('the Beginner/Advanced switch stays held for the whole movie run, also betw
  click('[data-scene-on]');click('[data-run-off]');expect(held()).toBe(true);
  click('[data-scene-off]');expect(held()).toBe(false);
 });
+
+test('the isolated entry point mounts Movie Maker and Studio without restoring the normal setup', async () => {
+ localStorage.setItem(LOCALE_STORAGE_KEY,'en');
+ localStorage.setItem('deas.pref.install.root',JSON.stringify('/fixture/official'));
+ Object.defineProperty(window, '__DEAS_ISOLATED_TEST__', {configurable:true,value:{
+  root:'/fixture/isolated',webview:'/fixture/isolated/webview',endpoint:null,imported:'test-outline-v4',model:null,replay:false,
+ }});
+ try {
+  render(<I18nProvider><App/></I18nProvider>);
+  expect(screen.getByText('ISOLATED TEST MODE')).toBeTruthy();
+  expect(screen.getByText('test-outline-v4')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Quick Settings'})).toBeNull();
+  await waitFor(()=>expect(document.querySelector('[data-run-on]')).toBeTruthy());
+  fireEvent.click(screen.getByRole('button',{name:'Studio'}));
+  expect(document.querySelector('[data-scene-on]')).toBeTruthy();
+ } finally {
+  Reflect.deleteProperty(window,'__DEAS_ISOLATED_TEST__');
+ }
+});

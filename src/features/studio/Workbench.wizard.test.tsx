@@ -1485,14 +1485,14 @@ test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 sc
   const movie = { ...seed, cast: v4Cast.map(({ id, name }) => ({ id, name })), characters: v4Cast, media: v4Media, wanted: { seconds: 90, scenes: 12 } };
   localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie, dirty: false }));
   localStorage.setItem('deas.pref.wizards.movie.kind', JSON.stringify({ id: movie.id, kind: 'film' }));
-  function Journey() {
+  function Journey({ isolated = false }: { isolated?: boolean }) {
     const [handoff, setHandoff] = useState<WizardHandoff>();
     const [outcome, setOutcome] = useState<{ n: number; error?: string; run?: WizardRun }>();
     return <><MovieMaker root="/env" models={h3Set} endpoint={props.endpoint} handoff={handoff?.n} outcome={outcome}
       onPrepare={next => { prepared.push({ ...next, n: prepared.length+1 }); setHandoff(prepared.at(-1)); }}/>
-      <Workbench {...props} wizard={handoff} onWizardApplied={(n,error,run) => setOutcome({n,error,run})}/></>;
+      <Workbench {...props} isolatedModels={isolated ? h3Set : undefined} wizard={handoff} onWizardApplied={(n,error,run) => setOutcome({n,error,run})}/></>;
   }
-  render(<I18nProvider><Journey/></I18nProvider>);
+  const journey = render(<I18nProvider><Journey/></I18nProvider>);
   const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const click = (selector: string) => fireEvent.click(el(selector));
   await waitFor(() => expect(el<HTMLButtonElement>('[data-movie-main]').disabled).toBe(false));
@@ -1542,6 +1542,32 @@ test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 sc
   click('[data-movie-save]');
   await waitFor(() => expect(JSON.parse(saved).items.filter((item: any) => item.forged)).toHaveLength(12));
   expect(JSON.parse(saved).items.find((item: any) => item.id === 'seg-12').blend).toBe(1);
+  journey.unmount();
+  const handoversBeforeTest = prepared.length;
+  Object.defineProperty(window, '__DEAS_ISOLATED_TEST__', { configurable: true, value: {
+    root: '/env', webview: '/fixture/isolated-webview', endpoint: props.endpoint, replay: true,
+  } });
+  try {
+    render(<I18nProvider><Journey isolated/></I18nProvider>);
+    await waitFor(() => expect(document.querySelectorAll('[data-movie-scene-card]')).toHaveLength(12));
+    click('[data-movie-scene-card="seg-6"]');
+    expect(el<HTMLButtonElement>('[data-movie-shot-make]').disabled).toBe(true);
+    click('[data-movie-shot-prepare]');
+    await waitFor(() => expect(prepared).toHaveLength(handoversBeforeTest + 1));
+    expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(v4ForgeText(5));
+    expect(el<HTMLButtonElement>('[data-run]').disabled).toBe(true);
+    click('[data-run]');
+    expect(submissions).toHaveLength(12);
+    vi.mocked(readRefMods).mockResolvedValue(v4Cast.map(person => ({
+      name: person.refmods[0], kinds: person.id === 'b' ? ['image'] : ['video'], description: '',
+    })));
+    click('[data-movie-shot-prepare]');
+    await waitFor(() => expect(document.body.textContent).toContain('Prompt Forge must validate this scene with its current bindings'));
+    expect(prepared).toHaveLength(handoversBeforeTest + 1);
+    expect(submissions).toHaveLength(12);
+  } finally {
+    Reflect.deleteProperty(window, '__DEAS_ISOLATED_TEST__');
+  }
   const target=(globalThis as {process?:{env:Record<string,string|undefined>}}).process?.env.DEAS_MOVIE_DIRECTOR_UI_CAPTURE;
   if (target) {
     const nodeFs = 'node:fs';

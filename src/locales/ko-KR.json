@@ -14,5 +14,15 @@
   "app.instrument": "로컬에서 사용하는 창작 도구",
   "app.update": "업데이트 가능: {list}",
   "app.updateNodes": "DaSiWa 노드",
-  "app.dismiss": "닫기"
+  "app.dismiss": "닫기",
+  "app.isolated.title": "격리 테스트 모드",
+  "app.isolated.webview": "WebView 프로필",
+  "app.isolated.endpointMissing": "테스트 백엔드가 선택되지 않음",
+  "app.isolated.replay": "기록된 Forge 응답",
+  "app.isolated.forgeBlocked": "실시간 Forge 차단",
+  "app.isolated.copy": "가져온 사본",
+  "app.isolated.launch": "장면을 준비하려면 --test-backend 및 --test-model 옵션을 지정하여 실행하세요.",
+  "app.isolated.missingModel": "선택한 H3 모델이 테스트 백엔드 목록에 없습니다.",
+  "app.isolated.renderBlocked": "테스트 프로필에서는 렌더링이 차단됩니다. 생성에서 준비를 사용하세요.",
+  "app.isolated.studio": "스튜디오"
 }

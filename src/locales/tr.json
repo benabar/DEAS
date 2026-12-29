@@ -14,5 +14,15 @@
   "app.instrument": "Yerel kullanımı esas alan yaratıcı bir araç",
   "app.update": "Güncelleme mevcut: {list}",
   "app.updateNodes": "DaSiWa düğümleri",
-  "app.dismiss": "Kapat"
+  "app.dismiss": "Kapat",
+  "app.isolated.title": "YALITILMIŞ TEST MODU",
+  "app.isolated.webview": "WebView profili",
+  "app.isolated.endpointMissing": "Test arka ucu seçilmedi",
+  "app.isolated.replay": "Kaydedilmiş Forge yanıtları",
+  "app.isolated.forgeBlocked": "Canlı Forge engellendi",
+  "app.isolated.copy": "İçe aktarılan kopya",
+  "app.isolated.launch": "Sahne hazırlamak için --test-backend ve --test-model ile başlatın.",
+  "app.isolated.missingModel": "Seçilen H3 modeli test arka ucu envanterinde yok.",
+  "app.isolated.renderBlocked": "Test profilinde işleme engellendi. Üretim ekranında Hazırla seçeneğini kullanın.",
+  "app.isolated.studio": "Stüdyo"
 }

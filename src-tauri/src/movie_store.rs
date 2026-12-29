@@ -687,7 +687,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
     (done != deps.len()).then_some("dependency cycle")
 }
 
-fn parse(text: &str) -> Result<Value, String> {
+pub(crate) fn parse(text: &str) -> Result<Value, String> {
     if text.len() > MAX_BYTES {
         return Err("MOVIE_TOO_LARGE".into());
     }

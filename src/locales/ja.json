@@ -14,5 +14,15 @@
   "app.instrument": "ローカルを中心にした創作ツール",
   "app.update": "更新があります: {list}",
   "app.updateNodes": "DaSiWa ノード",
-  "app.dismiss": "閉じる"
+  "app.dismiss": "閉じる",
+  "app.isolated.title": "隔離テストモード",
+  "app.isolated.webview": "WebView プロファイル",
+  "app.isolated.endpointMissing": "テスト用バックエンド未選択",
+  "app.isolated.replay": "記録済みの Forge 応答",
+  "app.isolated.forgeBlocked": "ライブ Forge は無効",
+  "app.isolated.copy": "読み込んだコピー",
+  "app.isolated.launch": "シーンを準備するには --test-backend と --test-model を指定して起動してください。",
+  "app.isolated.missingModel": "選択した H3 モデルがテスト用バックエンドにありません。",
+  "app.isolated.renderBlocked": "テスト用プロファイルではレンダリングできません。「生成で準備」を使用してください。",
+  "app.isolated.studio": "スタジオ"
 }

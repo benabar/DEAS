@@ -32,6 +32,35 @@ On native ARM64, select `--arch arm64` instead. For this test use the plain buil
 
 For the tile preview, run `npm.cmd run dev` in the same checkout and browse to `/tools/h3-movie-prototype/` on the printed local Vite origin. This route runs in the browser. The release executable contains the stock DEAS interface and Agent API, which are the entry points for the real-engine phase.
 
+## Use the isolated test mode from the same executable
+
+This mode opens the stock Movie Maker and Studio in a new per-launch profile. It is an inspection and preparation mode. Rendering, queue reads and mutations, backend lifecycle, Agent API, downloads, provider authentication and external model calls are disabled at the native boundary. Launching the executable without the flag retains normal startup. Use the already built executable and existing local files.
+
+Run this example in PowerShell. Select a saved version-1 movie JSON file, its media directories and the exact installed MiniMax H3 model name advertised by an already running **test** backend. A project with references on several drives can repeat `--test-media-root`. Leave `--test-backend` and `--test-model` out for an entirely offline project inspection.
+
+```powershell
+$exe = (Resolve-Path .\artifacts\deas-windows-x86_64.exe).Path
+$original = (Resolve-Path '<saved Outline V4 movie JSON>').Path
+$media = (Resolve-Path '<directory containing the project media>').Path
+$copyDir = Join-Path $env:TEMP ('deas-outline-audit-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $copyDir | Out-Null
+$copy = Join-Path $copyDir 'outline-v4.movie.json'
+$before = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
+Copy-Item -LiteralPath $original -Destination $copy
+& $exe --isolated-test --test-project "$copy" --test-media-root "$media" `
+  --test-backend http://127.0.0.1:8791 --test-model '<exact H3 model name>'
+# Close the test window before comparing the files.
+if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne $before) {
+  throw 'The original project changed.'
+}
+```
+
+1. Check the **ISOLATED TEST MODE** banner and expand **WebView profile**. On a standard Windows installation the banner shows the exact roots. Tauri data is under `%APPDATA%\com.dasiwa.deas.isolated-test.<session>`, and WebView2 uses `%LOCALAPPDATA%\com.dasiwa.deas.isolated-test.<session>\webview`. The app creates both session roots afresh and refuses WebView2 environment overrides or policy keys that could override the data directory. Each launch starts with empty preferences. To resume in another launch, explicitly import the previous test copy.
+2. In Movie Maker, open **Saved movies** and select the imported copy. Its ID begins with `test-`, and its autosaves go to the session's localStorage. **Save** writes under the banner's data path in `movies\<test-id>.movie.json`. References are read from their original selected media directories. The project is the only file copied by the test mode. No model or engine files are copied. The banner's data path holds `deas-log.jsonl`, `media-index.sqlite3` and any `recent-generation-history.json` written by the test session. Credentials and downloads are unavailable in this mode.
+3. Check **Character identities → Read library**. The selected endpoint is used only for ComfyUI model inventory and live DaSiWa RefMod metadata. For an already approved scene, click **Prepare in Generate**. Movie Maker refreshes its live identity metadata before Studio accepts the saved approval. Review the prepared prompt and the ordered references. The **Run** button is disabled. Compare the original hash again and confirm that the selected backend's queue has no new job through its own operator console.
+4. For a Forge test with zero provider calls, add `--test-replay "<recorded Forge responses JSON>"`. The V4 regression's `.authors.json` is an example of the format. The replay matches the brief, duration and reference list against each recorded request, then passes the captured response through normal Movie Maker validation. Replays cannot make a missing or changed scene approve. Visual attachment upload is disabled. A stock DaSiWa backend offers no proof that Forge has separate provider configuration, model-memory lifecycle and queue ownership. Live Forge therefore reports a blocking diagnostic in this mode, even on a non-default loopback port. The local replay and live RefMod inventory can be verified independently.
+5. Exercise the negative cases in a separate launch. A profile path under the official `com.dasiwa.deas` or a linked file must fail at startup. A source excluded from the selected media directories must fail before import. Select no endpoint and verify no automatic connection. The app always rejects generation, cancellation and queue operations in test mode.
+
 ## Run H3 against an isolated copy of the existing engine
 
 1. Take a private snapshot or VM clone of a completed, compatible DEAS-managed environment and its Windows profile. Use a disposable guest or a dedicated test host with compatible GPU access. Keep the environment and Python drive paths intact **inside the guest** where they are referenced by absolute paths. Map guest input and output to guest-owned copies. Use guest-local model files or a read-only model copy. Keep the production profile, disk shares, working queue, media, model index and remote control services disconnected from the guest. Keep the guest offline for the engine phase. Verify these boundaries before launching the raw executable, since DEAS can restore its last environment and auto-start the owned backend.
