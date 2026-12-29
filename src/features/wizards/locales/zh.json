@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "镜头 {n}",
+  "wizards.movie.identity.shotTime": "开始时间（秒）",
+  "wizards.movie.identity.shotAction": "镜头动作",
+  "wizards.movie.identity.shotCast": "其他出镜角色",
+  "wizards.movie.identity.shotRemove": "删除镜头",
+  "wizards.movie.identity.shotAdd": "添加镜头",
+  "wizards.movie.identity.lineShot": "台词所属镜头",
+  "wizards.movie.identity.voiceover": "画外音（声音和视觉参考可选）",
+  "wizards.movie.shot.refmodLimit": "此片段超过 8 个 RefMod 槽位，请先移除部分参考。",
   "wizards.movie.identity.finalPrompt": "最终 Director 提示词",
   "wizards.movie.identity.cast": "角色身份",
   "wizards.movie.identity.name": "角色名称",

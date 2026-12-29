@@ -3074,16 +3074,20 @@ it('typing a scene length over another value does not outdate the later scenes w
 });
 
 it('scenes take RefMods and dials of the movie or their own, and hand them to Generate', async () => {
-  let m = addScene(addScene(newMovie('mm-refs', 'Refs'), 5), 5);
+  const m = addScene(addScene(newMovie('mm-refs', 'Refs'), 5), 5);
   localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie: m, dirty: false }));
   const previous = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_h3_refmods' ? [{ name: 'Tria', kinds: ['image'], description: 'a red-haired woman' }] : previous(command, args));
+  let kinds = ['image'];
+  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_h3_refmods' ? [{ name: 'Tria', kinds, description: 'a red-haired woman' }] : previous(command, args));
   const sent = vi.fn(), models = [{ category: 'diffusion_models', name: 'h3.safetensors', path: '/m/h3', family: 'minimax-h3' }, ...['dials/h3_aura.safetensors', 'style.safetensors'].map(name => ({ category: 'loras', name, path: `/m/${name}`, family: 'minimax-h3' }))];
   render(<I18nProvider><MovieMaker endpoint="http://b" onPrepare={sent} models={models}/></I18nProvider>);
   fireEvent.click(q('[data-movie-refmods-read]'));
   await waitFor(() => expect(q('[data-movie-refmod-add]')).toBeTruthy());
   fireEvent.change(q('[data-movie-refmod-add]'), { target: { value: 'Tria' } });
   fireEvent.change(q('[data-movie-refmod-strength]'), { target: { value: '0.8' } });
+  kinds = ['image', 'image'];
+  fireEvent.click(q('[data-movie-refmods-read]'));
+  await waitFor(() => expect((q('[data-movie-refmods-read]') as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(q('[data-movie-dials-open]'));
   await waitFor(() => expect((q('[data-dial-add]') as unknown as HTMLSelectElement).options.length).toBe(2)); // the ordinary LoRA is not offered
   expect(q('[data-dial-rack-open]')).toBeNull(); // time curves belong to one scene
@@ -3099,7 +3103,7 @@ it('scenes take RefMods and dials of the movie or their own, and hand them to Ge
   fireEvent.click(q('[data-scene-dials] [data-dial="remove"]'));
   fireEvent.click(q('[data-scene-dials-close]'));
   fireEvent.click(q('[data-movie-shot-prepare]'));
-  expect(sent.mock.calls.at(-1)![0]).toMatchObject({ pipeline: 'ref2v', dials: [], refmods: [{ name: 'Tria', strength: 0.8 }] });
+  expect(sent.mock.calls.at(-1)![0]).toMatchObject({ pipeline: 'ref2v', dials: [], refmods: [{ name: 'Tria', strength: 0.8, kinds: ['image', 'image'] }] });
   fireEvent.click(q('[data-movie-scene-dials-reset]'));
   fireEvent.click(q('[data-movie-shot-prepare]'));
   expect(sent.mock.calls.at(-1)![0].dials).toMatchObject([{ dial: 'dials/h3_aura.safetensors' }]);

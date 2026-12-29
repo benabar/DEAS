@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "숏 {n}",
+  "wizards.movie.identity.shotTime": "시작(초)",
+  "wizards.movie.identity.shotAction": "숏에서의 행동",
+  "wizards.movie.identity.shotCast": "화면에 나오는 추가 인물",
+  "wizards.movie.identity.shotRemove": "숏 삭제",
+  "wizards.movie.identity.shotAdd": "숏 추가",
+  "wizards.movie.identity.lineShot": "대사가 나오는 숏",
+  "wizards.movie.identity.voiceover": "화면 밖 목소리(음성 및 시각 참조는 선택 사항)",
+  "wizards.movie.shot.refmodLimit": "이 테이크는 RefMod 슬롯 8개를 초과합니다. 생성 전에 참조를 제거하세요.",
   "wizards.movie.identity.finalPrompt": "최종 Director 프롬프트",
   "wizards.movie.identity.cast": "캐릭터 식별 정보",
   "wizards.movie.identity.name": "캐릭터 이름",

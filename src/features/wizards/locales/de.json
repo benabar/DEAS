@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "Einstellung {n}",
+  "wizards.movie.identity.shotTime": "Beginn (Sekunden)",
+  "wizards.movie.identity.shotAction": "Handlung der Einstellung",
+  "wizards.movie.identity.shotCast": "Weitere sichtbare Figuren",
+  "wizards.movie.identity.shotRemove": "Einstellung entfernen",
+  "wizards.movie.identity.shotAdd": "Einstellung hinzufügen",
+  "wizards.movie.identity.lineShot": "Einstellung der Dialogzeile",
+  "wizards.movie.identity.voiceover": "Off-Stimme (Stimm- und Bildreferenz optional)",
+  "wizards.movie.shot.refmodLimit": "Diese Aufnahme überschreitet die acht RefMod-Plätze. Entferne vor dem Erstellen Referenzen.",
   "wizards.movie.identity.finalPrompt": "Finaler Director-Prompt",
   "wizards.movie.identity.cast": "Figurenidentitäten",
   "wizards.movie.identity.name": "Name der Figur",

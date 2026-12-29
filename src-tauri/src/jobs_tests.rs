@@ -2417,8 +2417,11 @@ pub(crate) async fn capture_h3_prompt_post(intent: Value) -> Value {
 
     let _gate = crate::resources::fence_test_gate();
     let info = h3_regenerate_prepare_nodes(&intent);
+    let refmods: Vec<_> = approved_refmod_entries(&intent["movieApproval"]).unwrap().into_iter()
+        .flatten().map(|(name, kinds)| json!({"name":name,"kinds":kinds})).collect();
     let (sent, mut received) = unbounded_channel();
     let (base, task) = server(move |path, body| match path.as_str() {
+        "GET /comfy/dasiwa/refmods HTTP/1.1" => (200, json!(refmods).to_string()),
         "GET /comfy/object_info HTTP/1.1" => (200, info.to_string()),
         "POST /comfy/prompt HTTP/1.1" => {
             sent.send(body).unwrap();
@@ -10096,7 +10099,9 @@ async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering
         intent["h3"]["mode"] = json!("REF2VA");
         intent["h3"]["references"] = json!([]);
         intent["h3"]["media"] = media.clone();
-        intent["movieApproval"] = json!({"prompt":prompt,"media":media,"refmods":[]});
+        let mods = json!([{"slot":1,"name":"fixture-mara","strength":0.8}]);
+        intent["h3"]["refmods"] = mods.clone();
+        intent["movieApproval"] = json!({"prompt":prompt,"media":media,"refmods":mods,"refmodKinds":[["image","image"]]});
         vec![intent]
     };
     assert!(!intents.is_empty());
@@ -10113,8 +10118,43 @@ async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering
             altered["h3"]["continuity"]["action"] = json!("Changed raccord");
             assert!(compile(&altered).unwrap_err().contains("again"));
         }
+        let mods = intent["movieApproval"]["refmods"].clone();
+        if !mods.as_array().unwrap().is_empty() {
+            let mut altered = intent.clone();
+            altered["movieApproval"]["refmodKinds"][0] = json!(["image","audio"]);
+            assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
+            altered["movieApproval"]["refmodKinds"][0] = json!(vec!["image"; 9]);
+            assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
+            altered["movieApproval"].as_object_mut().unwrap().remove("refmodKinds");
+            assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
+        }
         let post = capture_h3_prompt_post(intent).await;
+        let timeline: Value = serde_json::from_str(post["prompt"]["D"]["inputs"]["timeline_data"].as_str().unwrap()).unwrap();
+        let actual: Vec<_> = timeline["refmods"].as_array().into_iter().flatten().map(|r| &r["name"]).collect();
+        let expected: Vec<_> = mods.as_array().unwrap().iter().map(|r| &r["name"]).collect();
+        assert_eq!(actual, expected);
         assert_eq!(post["prompt"]["D"]["inputs"]["prompt"], approved);
         println!("MOVIE_UI_DIRECTOR_CAPTURE {}", json!({"step":index,"director":post["prompt"]["D"]}));
     }
+}
+
+
+#[tokio::test]
+async fn movie_director_refuses_changed_refmod_members_before_post() {
+    let mut intent = crate::jobs_video::tests::h3();
+    let prompt = "subject_definitions:\n<RefMod 1> shows the character.";
+    let media = json!([{"type":"image","file":"deas-inputs/mara.png","slot":0}]);
+    let mods = json!([{"slot":1,"name":"fixture-mara","strength":0.8}]);
+    intent["positivePrompt"] = json!(prompt);
+    intent["h3"]["mode"] = json!("REF2VA");
+    intent["h3"]["references"] = json!([]);
+    intent["h3"]["media"] = media.clone();
+    intent["h3"]["refmods"] = mods.clone();
+    intent["movieApproval"] = json!({"prompt":prompt,"media":media,"refmods":mods,"refmodKinds":[["image","image"]]});
+    let (base, task) = server(|path, _| {
+        assert_eq!(path, "GET /comfy/dasiwa/refmods HTTP/1.1");
+        (200, json!([{"name":"fixture-mara","kinds":["image","audio"]}]).to_string())
+    }).await;
+    assert_eq!(Jobs::default().prepare(base, intent).await.unwrap_err(), MOVIE_REFMOD_ERROR);
+    task.abort();
 }

@@ -1362,7 +1362,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
    latentUpscale:latentEnabled?learnedUpscale():regenerateEnabled?regenerateUpscale():undefined,ltxLatentModel:latentEnabled?latentModel:undefined,faceRefine:faceRefine.auto?faceRefineBlock:undefined,streamDecode,dials,dialSpan},vf,naming,out,nameOf,cont);
  }
  const wizardRunning=useRef(false);
- const movieDirector=useRef<{ n:number; epoch:number; chain:boolean; takes:(MovieDirectorTake|null)[] }|null>(null);
+ const movieDirector=useRef<{ n:number; epoch:number; chain:boolean; takes:(MovieDirectorTake|null)[]; refmods:WizardHandoff['refmods'] }|null>(null);
  const draftAvailable=isVideo&&videoFamily==='minimax-h3'&&!continuityOn;
  const draftProblem=draftAvailable&&keepDraft&&(optionsPref.output?.container??'').startsWith('Animated')?t('studio.drafts.container'):'';
  const draftKept=draftAvailable&&keepDraft&&!draftProblem&&!beginner /* its switch is an Advanced control */;
@@ -1395,7 +1395,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
    const held = movieDirector.current;
    const guarded = held && (step ? held.chain && moviePlan?.n === held.n : !held.chain && (held.epoch === draftEpoch.current || wizardRunning.current)) ? held.takes[step?.index ?? 0] : null;
    if(guarded){
-    if(draft.family!=='minimax-h3' || draft.h3.mode!=='REF2VA' || JSON.stringify(draft.h3.refmods??[])!==JSON.stringify(guarded.refmods) || (step ? cont?.continuity.action!==guarded.prompt : positive!==guarded.prompt)){
+    if(draft.family!=='minimax-h3' || draft.h3.mode!=='REF2VA' || JSON.stringify(refmods)!==JSON.stringify(held?.refmods??[]) || (step ? cont?.continuity.action!==guarded.prompt : positive!==guarded.prompt)){
      throw new Error(t('wizards.movie.shot.scriptError'));
     }
     const expected=guarded.media.map(({path,...item})=>({...item,file:path}));
@@ -1406,7 +1406,8 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
        item.trimStart!==want.trimStart||item.trimEnd!==want.trimEnd||item.soundtrack;
     }))throw new Error(t('wizards.movie.shot.scriptError'));
     // Keep the approved script independent of Studio wildcard and prompt transforms.
-    draft={...draft,positivePrompt:guarded.prompt};
+    const { refmods: _original, ...h3 } = draft.h3;
+    draft={...draft,positivePrompt:guarded.prompt,h3:{...h3,...(guarded.refmods.length?{refmods:guarded.refmods}:{})}};
    }
    const names=new Map(await Promise.all([...uploads.keys()].map(async path=>[path,await uploadInput(endpoint,path)] as const)));
    // Replace only upload placeholders in the captured draft, never rebuild from controls after awaits.
@@ -1415,7 +1416,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
    if(guarded && held!==movieDirector.current)throw new Error(t('wizards.movie.shot.scriptError'));
    if(guarded && intent.family==='minimax-h3'){
     const finalMedia=guarded.media.map(({path,...item})=>({...item,file:names.get(path)??path}));
-    Object.assign(intent,{movieApproval:{prompt:guarded.prompt,media:finalMedia,refmods:guarded.refmods}});
+    Object.assign(intent,{movieApproval:{prompt:guarded.prompt,media:finalMedia,refmods:guarded.refmods,refmodKinds:guarded.refmodKinds}});
    }
    admitted=true;
    const job=await runWorkbenchJob(endpoint,Object.freeze(intent),ticket.admissionEpoch);
@@ -2266,7 +2267,7 @@ const promptTools=forgeContext&&<>
   sourceEpoch.current++;setEditorSnapshot(undefined);setLayers([]);setMasked(false);setMediaSize(null);setBrowsed(null);setSelectedJob('');
   const draft=wizardDraft(wizard,comfyName);
   if(!draft){fail('wizards.handoff.model');return;}
-  if(wizard.directorTakes)movieDirector.current={n:wizard.n,epoch:draftEpoch.current,chain:!!wizard.continuity,takes:structuredClone(wizard.directorTakes)};
+  if(wizard.directorTakes)movieDirector.current={n:wizard.n,epoch:draftEpoch.current,chain:!!wizard.continuity,takes:structuredClone(wizard.directorTakes),refmods:structuredClone(draft.refmods??[])};
   setImageRefs(draft.imageRefs);setMedia(draft.media);
   if(draft.video){
    // Video hand-overs reset the other inputs; a Replace video step keeps its clip as the guide, a Movie Maker shot has none.

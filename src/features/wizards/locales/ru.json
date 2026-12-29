@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "Кадр {n}",
+  "wizards.movie.identity.shotTime": "Начало (секунды)",
+  "wizards.movie.identity.shotAction": "Действие в кадре",
+  "wizards.movie.identity.shotCast": "Другие персонажи в кадре",
+  "wizards.movie.identity.shotRemove": "Удалить кадр",
+  "wizards.movie.identity.shotAdd": "Добавить кадр",
+  "wizards.movie.identity.lineShot": "Кадр реплики",
+  "wizards.movie.identity.voiceover": "Голос за кадром (образцы голоса и внешности необязательны)",
+  "wizards.movie.shot.refmodLimit": "Для этого дубля превышен предел в восемь слотов RefMod. Удалите лишние референсы перед генерацией.",
   "wizards.movie.identity.finalPrompt": "Итоговый промпт Director",
   "wizards.movie.identity.cast": "Идентификаторы персонажей",
   "wizards.movie.identity.name": "Имя персонажа",

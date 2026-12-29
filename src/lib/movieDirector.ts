@@ -1,5 +1,6 @@
 import { applyRefPrefill } from './h3Prompt.ts';
-import { sceneLoras, type MovieItem, type MovieManifest } from './movieManifest.ts';
+import { MOVIE_LIMITS, mediaRoleText, sceneLoras, type MovieItem, type MovieManifest } from './movieManifest.ts';
+import { scriptShotsOf } from './movieScript.ts';
 import type { WizardHandoff } from './wizards.ts';
 
 export interface MovieIdentity { id: string; name: string; refmods?: string[] }
@@ -14,6 +15,7 @@ export interface DirectorBinding {
 export interface MovieDirectorTake {
   prompt: string;
   media: DirectorBinding[];
+  refmodKinds: string[][];
   refmods: { slot: number; name: string; strength: number; description?: string }[];
 }
 
@@ -41,21 +43,45 @@ export function directorSpeakers(owners: Iterable<string>): Map<string, string> 
  * chain's shared refs, while each step cites only its own active identities. */
 export function movieDirectorTake(
   movie: MovieManifest, scene: MovieItem, takes: readonly MovieItem[],
-  refs: WizardHandoff['videoRefs'], mods: WizardHandoff['refmods'],
+  refs: WizardHandoff['videoRefs'], mods: WizardHandoff['refmods'], effectiveSeconds: number,
 ): MovieDirectorTake | undefined {
   if (!scene.scripted) return;
   const require = (condition: unknown, message: string) => {
     if (!condition) throw new Error(message);
   };
   const modOwners = new Map((movie.cast ?? []).flatMap(person => (person.refmods ?? []).map(name => [name, person.id] as const)));
-  const refmods = (mods ?? []).map((mod, n) => {
-    require(modOwners.has(mod.name) && mod.kinds?.length === 1 && mod.kinds[0] === 'image',
-      'Associate every RefMod with an identity and read its media kind. Structured scenes accept image RefMods.');
+  const cast = new Map(movie.cast?.map(person => [person.id, person.name]));
+  const pool = new Map(movie.media?.map(file => [file.path, file]));
+  const owners = new Map(movie.media?.map(file => [file.path, file.characterId]));
+  const shots = scriptShotsOf(scene), activeRefs = scene.inputs?.refs ?? [];
+  const voiceKey = (id?: string) => id ?? '';
+  const shotLines = shots.map(shot => (scene.dialogue ?? []).filter(line => (line.shotId ?? shots[0].id) === shot.id));
+  const lines = shotLines.flat();
+  require(lines.length === (scene.dialogue?.length ?? 0), 'Every dialogue line needs an existing shot.');
+  const implicit = activeRefs.filter(ref => ref.media !== 'audio').flatMap(ref => owners.get(ref.path) ?? []);
+  const visible = shots.map((shot, index) => new Set([...(shot.characters ?? (index === 0 ? implicit : [])),
+    ...shotLines[index].flatMap(line => !line.voiceover && line.characterId ? [line.characterId] : [])]));
+  const active = new Set(visible.flatMap(ids => [...ids]));
+  require([...active].every(id => cast.has(id)), 'A scene association refers to an unknown identity.');
+  for (const ref of activeRefs) {
+    const file = pool.get(ref.path);
+    require(owners.get(ref.path) || !((ref.who?.length || ref.boxes?.length || /^(?:character|group)-/.test(ref.label ?? ''))
+      || (file && /^ \[characters? \d/.test(mediaRoleText(file)))), 'Associate each character reference with a permanent identity.');
+  }
+  require((mods ?? []).every(mod => modOwners.has(mod.name)), 'Associate each RefMod with a permanent character identity.');
+  const selectedMods = (mods ?? []).filter(mod => active.has(modOwners.get(mod.name)!));
+  require(selectedMods.length <= MOVIE_LIMITS.refmods, 'This take has more than eight applicable RefMods.');
+  const refmodKinds = selectedMods.map(mod => {
+    require(mod.kinds?.length, 'Read the RefMod library to verify the entries in each selected bundle.');
+    require(mod.kinds?.every(kind => kind === 'image'), 'Character RefMods require image entries. Use separate voice files and video guides for other media.');
+    return mod.kinds!;
+  });
+  const refmods = selectedMods.map((mod, n) => {
+    require(directorText(mod.description), 'Remove technical labels from RefMod descriptions.');
     const description = mod.description.trim();
     return { slot: n + 1, name: mod.name, strength: mod.strength, ...(description ? { description } : {}) };
   });
-  const cast = new Map(movie.cast?.map(person => [person.id, person.name]));
-  const owners = new Map(movie.media?.map(file => [file.path, file.characterId]));
+  const members = refmodKinds.flat().length;
   const media: DirectorBinding[] = [];
   const labels = new Map<string, string>();
   const numbers = { image: 0, video: 0, audio: 0 };
@@ -63,9 +89,6 @@ export function movieDirectorTake(
   for (const ref of refs ?? []) {
     const { media: type, path, trimStart, trimEnd } = ref;
     require(type !== 'video' || ref.mediaMode === 'video', 'Structured scenes use standalone voice files and video without an attached audio lane.');
-    for (const related of takes.flatMap(shot => shot.inputs?.refs ?? []).filter(r => r.path === path)) {
-      require(related.trimStart === trimStart && related.trimEnd === trimEnd, 'Each file needs the same trim throughout a seamless chain.');
-    }
     const slot = numbers[type]++;
     const label = `<${{ image: 'Picture', video: 'Video', audio: 'Audio' }[type]} ${slot + 1}>`;
     labels.set(path, label);
@@ -78,65 +101,68 @@ export function movieDirectorTake(
     } else media.push({ type, path, slot });
   }
   require(numbers.image <= 9 && numbers.video <= 3 && numbers.audio <= 3 && media.length <= 12, 'This take exceeds the H3 reference count.');
-  require(numbers.image + refmods.length <= 9 && media.length + refmods.length <= 12, 'This take exceeds the H3 reference budget including RefMods.');
+  require(numbers.image + members <= 9 && media.length + members <= 12, 'This take exceeds the H3 reference budget including RefMods.');
   require(numbers.image + numbers.video + refmods.length > 0, 'Add a picture or video reference to this H3 take.');
   require(totals.audio <= 15 && totals.video <= 15, 'Each audio and video lane can carry up to 15 seconds of references.');
   const seconds = scene.seconds ?? 0;
   require(seconds >= 2 && seconds <= 15, 'The structured H3 take must fit the 2–15 second frame budget.');
+  require(shots.every((shot, n) => Number.isFinite(shot.at) && Math.abs(shot.at * 1000 - Math.round(shot.at * 1000)) < 1e-8 &&
+    (n === 0 ? shot.at === 0 : shot.at > shots[n - 1].at && shot.at < effectiveSeconds)),
+    'Shot times must increase from zero and stay within the take, in whole milliseconds.');
 
-  const lines = scene.dialogue ?? [];
-  const activeRefs = scene.inputs?.refs ?? [];
-  const ownMods = new Set(scene.inputs?.refmods?.map(mod => mod.name));
-  const projectMods = new Set(movie.refmods?.map(mod => mod.name));
-  const active = new Set([...activeRefs.filter(ref => ref.media !== 'audio').map(ref => owners.get(ref.path)),
-    ...[...ownMods].map(name => modOwners.get(name)), ...lines.map(line => line.characterId)]
-    .filter((id): id is string => !!id));
-  require([...active].every(id => cast.has(id)), 'A scene association refers to an unknown identity.');
   const actors = [...cast.keys()].filter(id => active.has(id));
   const subject = (id: string) => `<Subject ${actors.indexOf(id) + 1}>`;
-  const speakers = directorSpeakers(lines.map(line => line.characterId ?? ''));
+  const speakers = directorSpeakers(lines.map(line => voiceKey(line.characterId)));
   const triggers = sceneLoras(movie, takes[0]).flatMap(lora => lora.trigger?.trim() ? [lora.trigger.trim()] : []);
-  const prose = [scene.draft ?? scene.text, ...triggers, scene.entry ?? '', scene.exit ?? '', ...actors.map(id => cast.get(id) ?? '')];
+  const named = new Set([...actors, ...lines.flatMap(line => line.characterId ?? [])]);
+  const prose = [...shots.map(shot => shot.action), ...triggers, scene.entry ?? '', scene.exit ?? '', ...[...named].map(id => cast.get(id) ?? '')];
   require(prose.every(directorText), 'Remove technical labels and prompt section markers from the scene description or identity names.');
-  const said = new Set<string>();
+  require(shots.every(shot => shot.action.trim()), 'Write an action for every shot.');
   const voices = new Set<string>();
   const definitions = actors.map(id => {
-    const name = cast.get(id);
-    const pictures = activeRefs.filter(ref => ref.media === 'image' && owners.get(ref.path) === id).map(ref => labels.get(ref.path));
-    const aliases = refmods.filter(mod => modOwners.get(mod.name) === id && (ownMods.has(mod.name) || projectMods.has(mod.name)))
-      .map(mod => `<RefMod ${mod.slot}>`);
+    const pictures = activeRefs.filter(ref => ref.media !== 'audio' && owners.get(ref.path) === id).map(ref => labels.get(ref.path));
+    const aliases = refmods.filter(mod => modOwners.get(mod.name) === id).map(mod => `<RefMod ${mod.slot}>`);
     const appearance = [...pictures, ...aliases];
-    return `${subject(id)} is ${name}${appearance.length ? `, with the appearance in ${appearance.join(' and ')}` : ''}.`;
+    require(appearance.length, 'Give every on-screen character an associated visual reference or image RefMod.');
+    return `${subject(id)} is ${cast.get(id)}, with the appearance in ${appearance.join(' and ')}.`;
   });
   const retention = actors.map(id => `${subject(id)}: partially_preserved - keep the character identity consistent.`);
+  const offscreen = (id?: string) => id ? `Off-screen voice of ${cast.get(id)}` : 'Voice-over';
   for (const ref of activeRefs) {
     const label = labels.get(ref.path), id = owners.get(ref.path);
     require(label, 'A scene reference is missing from this take.');
     if (ref.media === 'audio') {
-      require(id, 'Associate each voice file with a permanent identity.');
+      require(id && cast.has(id), 'Associate each voice file with a permanent identity.');
       if (!id || !speakers.has(id)) continue;
       require(!voices.has(id), 'Use one voice file per speaking identity.');
       voices.add(id);
-      definitions.push(`${label} lends its timbre to ${subject(id!)} (${speakers.get(id!)}).`);
+      definitions.push(`${label} lends its timbre to ${active.has(id) ? subject(id) : offscreen(id)} (${speakers.get(id)}).`);
       retention.push(`${label}: reference - borrow the voice timbre and follow the scripted words.`);
-    } else if (ref.media === 'video' || !id) {
+    } else if (!id) {
       definitions.push(`${label} guides ${ref.media === 'video' ? 'background motion' : 'the setting'}.`);
       retention.push(`${label}: weak_reference - retain the scene guidance.`);
     }
   }
-  const speech = lines.map(line => {
-    const id = line.characterId, language = line.language ?? 'English';
-    require(id && cast.has(id), 'Assign every dialogue line to a permanent identity.');
-    require(directorText(line.line) && directorText(line.delivery ?? '') && directorLanguage(language), 'Use plain dialogue, delivery and language text.');
-    const key = JSON.stringify([id, line.line.normalize('NFC').trim().replace(/\s+/g, ' ')]);
-    require(line.line.trim() && !said.has(key), 'Remove empty or duplicate lines for the same speaker.');
-    said.add(key);
-    return directorDialogue(subject(id!), speakers.get(id!)!, line.delivery?.trim() || 'their own voice', language, line.line);
-  });
-  const action = (scene.draft ?? scene.text).trim();
-  require(action, 'Write a scene description before compiling its prompt.');
-  const prompt = directorPrompt(`[Shot 1] ${[scene.entry?.trim(), action, ...triggers, ...speech, scene.exit?.trim()].filter(Boolean).join(' ')}`,
-    definitions, `[reference generation${voices.size ? ' + audio reference' : ''}] ${action}`, retention, 'Natural ambience and action sounds.');
+  for (const line of lines) {
+    const id = line.characterId;
+    require(line.voiceover ? !id || cast.has(id) : id && cast.has(id), 'Assign every on-screen line to a permanent identity, or explicitly mark it as voice-over.');
+    require(line.voiceover || (id && voices.has(id)), 'Every on-screen speaker needs one associated voice reference in this scene.');
+  }
+  const timestamp = (at: number) => `00:${at.toFixed(3).padStart(6, '0')}`;
+  const description = shots.map((shot, n) => {
+    const speech = shotLines[n].map(line => {
+      const language = line.language ?? 'English';
+      require(line.line.trim() && directorText(line.line) && directorText(line.delivery ?? '') && directorLanguage(language),
+        'Use nonempty plain dialogue and plain delivery and language text.');
+      return directorDialogue(line.voiceover ? offscreen(line.characterId) : subject(line.characterId!),
+        speakers.get(voiceKey(line.characterId))!, line.delivery?.trim() || 'their own voice', language, line.line);
+    });
+    const onScreen = shot.characters?.length ? `On screen: ${[...visible[n]].map(subject).join(', ')}.` : '';
+    return `[Shot ${n + 1}] ${[n ? `At ${timestamp(shot.at)}, the camera cuts.` : scene.entry?.trim(), onScreen,
+      shot.action.trim(), ...(n === 0 ? triggers : []), ...speech, n === shots.length - 1 ? scene.exit?.trim() : ''].filter(Boolean).join(' ')}`;
+  }).join('\n');
+  const prompt = directorPrompt(description, definitions,
+    `[reference generation${voices.size ? ' + audio reference' : ''}] ${shots[0].action.trim()}`, retention, 'Natural ambience and action sounds.');
   require(Array.from(prompt).length <= 7000, 'The compiled H3 prompt exceeds 7,000 characters.');
-  return { prompt, media, refmods };
+  return { prompt, media, refmods, refmodKinds };
 }

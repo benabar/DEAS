@@ -6,7 +6,7 @@
 import { chainPlan, chains, chainSession, type Chain } from './movieChains.ts';
 import { withTriggers, SHOT_FAMILY, movieCanvas, sceneParts, shotPrompt, shotSettings, strayRefmodTag, structuredTakes, takeRefmods, type ShotEnv } from './movieSegments.ts';
 import { renderSampling } from './movieRender.ts';
-import { sceneDials, sceneFamily, sceneLoras, type MovieManifest } from './movieManifest.ts';
+import { sceneDials, sceneFamily, sceneLoras, MOVIE_LIMITS, type MovieManifest } from './movieManifest.ts';
 import type { WizardHandoff } from './wizards.ts';
 
 export type ChainHandoff = { handoff: Omit<WizardHandoff, 'n'>; skipped: number; actualSeconds: number[] } | { blocked: string; detail?: string };
@@ -32,13 +32,16 @@ export function chainHandoff(m: MovieManifest, chain: Chain, index: number, defa
   const { model, loras } = settings;
   const planned = chainPlan(m, chain, chainSession(m.id, index));
   if (planned.problems.length) return { blocked: 'wizards.movie.shot.chainProblem', detail: planned.problems[0] };
-  const refmods = takeRefmods(m, shots), parts = sceneParts(shots, toSrc, refmods);
+  const refmods = takeRefmods(m, shots);
+  const legacy = shots.some(shot => !shot.scripted);
+  if (legacy && refmods.length > MOVIE_LIMITS.refmods) return { blocked: 'wizards.movie.shot.refmodLimit' };
+  const parts = sceneParts(shots, toSrc, refmods);
   if ('blocked' in parts) return parts;
   const stray = shots.map(s => !s.scripted && strayRefmodTag(m, s)).find(Boolean);
   if (stray) return { blocked: 'wizards.movie.shot.refmodTag', detail: stray };
   if (parts.pipeline === 'v2v') return { blocked: 'wizards.movie.shot.chainSource' };
   let directorTakes: ReturnType<typeof structuredTakes>;
-  try { directorTakes = structuredTakes(m, shots, parts, refmods, referenceMode); }
+  try { directorTakes = structuredTakes(m, shots, parts, referenceMode, planned.seconds); }
   catch (error) { return { blocked: 'wizards.movie.shot.scriptError', detail: (error as Error).message }; }
   const canvas = movieCanvas(m), own = sceneLoras(m, shots[0]);
   const plan = { ...planned.plan, steps: planned.plan.steps.map((s, n) => ({ ...s, action: directorTakes?.[n]?.prompt ?? withTriggers(s.action, own) })) };
@@ -48,7 +51,7 @@ export function chainHandoff(m: MovieManifest, chain: Chain, index: number, defa
     handoff: {
       wizard: 'movie', strategy: first.id, pipeline: parts.pipeline, source: 'movie', model,
       ...(parts.frames ? { frames: parts.frames } : {}), ...(parts.videoRefs ? { videoRefs: parts.videoRefs } : {}),
-      positive: directorTakes?.[0]?.prompt ?? withTriggers(shotPrompt(m, first, shots), own), ...(directorTakes ? { directorTakes } : {}), dials: sceneDials(m, first), refmods, ...canvas, ...renderSampling(m, first, SHOT_FAMILY, model.name, defaultModel.name), seconds: first.seconds, run, ...(loras.length ? { loras } : {}),
+      positive: directorTakes?.[0]?.prompt ?? withTriggers(shotPrompt(m, first, shots), own), ...(directorTakes ? { directorTakes } : {}), dials: sceneDials(m, first), refmods: legacy ? refmods : refmods.filter(mod => directorTakes?.[0]?.refmods.some(row => row.name === mod.name)), ...canvas, ...renderSampling(m, first, SHOT_FAMILY, model.name, defaultModel.name), seconds: first.seconds, run, ...(loras.length ? { loras } : {}),
       continuity: { plan, shotIds: chain.ids },
     },
   };

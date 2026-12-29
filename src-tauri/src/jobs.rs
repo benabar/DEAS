@@ -1118,6 +1118,39 @@ fn validate_movie_graph(intent: &Value, graph: &Value) -> Result<(), String> {
     Ok(())
 }
 
+const MOVIE_REFMOD_ERROR: &str = "The Movie Maker RefMod entries do not match the approved image references. Refresh the RefMod library and prepare the scene again.";
+
+fn approved_refmod_entries(approval: &Value) -> Result<Option<Vec<(String, &Value)>>, String> {
+    let Some(kinds) = approval.get("refmodKinds") else {
+        if approval["refmods"].as_array().is_some_and(|rows| !rows.is_empty()) {
+            return Err(MOVIE_REFMOD_ERROR.into());
+        }
+        return Ok(None);
+    };
+    let kinds = kinds.as_array().ok_or(MOVIE_REFMOD_ERROR)?;
+    let rows = approval["refmods"].as_array().ok_or(MOVIE_REFMOD_ERROR)?;
+    if kinds.len() != rows.len() {
+        return Err(MOVIE_REFMOD_ERROR.into());
+    }
+    let mut expanded = 0;
+    let mut entries = Vec::with_capacity(rows.len());
+    for (row, kinds) in rows.iter().zip(kinds) {
+        let name = row["name"].as_str().ok_or(MOVIE_REFMOD_ERROR)?;
+        let members = kinds.as_array().ok_or(MOVIE_REFMOD_ERROR)?;
+        if members.is_empty() || members.len() > 9 || members.iter().any(|k| k != "image") {
+            return Err(MOVIE_REFMOD_ERROR.into());
+        }
+        expanded += members.len();
+        entries.push((crate::jobs_video::refmod_bundle_name(name), kinds));
+    }
+    let media = approval["media"].as_array().ok_or(MOVIE_REFMOD_ERROR)?;
+    let images = media.iter().filter(|row| row["type"] == "image").count();
+    if expanded + images > 9 || expanded + media.len() > 12 {
+        return Err(MOVIE_REFMOD_ERROR.into());
+    }
+    Ok(Some(entries))
+}
+
 pub(crate) fn compile(i: &Value) -> Result<Value, String> {
     if let Some(approval) = i.get("movieApproval") {
         let prompt = approval["prompt"].as_str().ok_or(MOVIE_APPROVAL_ERROR)?;
@@ -1134,6 +1167,7 @@ pub(crate) fn compile(i: &Value) -> Result<Value, String> {
         {
             return Err(MOVIE_APPROVAL_ERROR.into());
         }
+        approved_refmod_entries(approval)?;
         let mut recipe = i.clone();
         recipe.as_object_mut().unwrap().remove("movieApproval");
         let graph = compile(&recipe)?;
@@ -3743,6 +3777,20 @@ impl Jobs {
         // input off the card (the door mirrors this in `fill_plane::check_pairing_laws`).
         crate::jobs::check_input_canvas(input_root, &intent)?;
         let mut graph = compile(&intent)?;
+        if let Some(entries) = approved_refmod_entries(&intent["movieApproval"])? {
+            if !entries.is_empty() {
+                let result = get(&client()?, &base, "dasiwa/refmods").await;
+                let compatible = result.as_ref().ok().and_then(Value::as_array).is_some_and(|rows| {
+                    entries.iter().all(|(name, kinds)| {
+                        rows.iter().any(|row| row["name"].as_str() == Some(name.as_str()) && &row["kinds"] == *kinds)
+                    })
+                });
+                if !compatible {
+                    crate::logs::push(crate::logs::Source::Deas, "WARN: Movie Maker Director refused changed or unreadable RefMod entries during prepare");
+                    return Err(MOVIE_REFMOD_ERROR.into());
+                }
+            }
+        }
         // The full-path intent/graph an automatic activation replaced (restored below when the
         // backend lacks the streamed post saver, which a backend restart installs).
         let mut auto_full: Option<(Value, Value)> = None;

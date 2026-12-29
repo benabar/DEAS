@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "Çekim {n}",
+  "wizards.movie.identity.shotTime": "Başlangıç (saniye)",
+  "wizards.movie.identity.shotAction": "Çekimdeki eylem",
+  "wizards.movie.identity.shotCast": "Ekrandaki diğer karakterler",
+  "wizards.movie.identity.shotRemove": "Çekimi kaldır",
+  "wizards.movie.identity.shotAdd": "Çekim ekle",
+  "wizards.movie.identity.lineShot": "Repliğin çekimi",
+  "wizards.movie.identity.voiceover": "Dış ses (ses ve görsel referanslar isteğe bağlı)",
+  "wizards.movie.shot.refmodLimit": "Bu çekim sekiz RefMod yuvasını aşıyor. Üretmeden önce referansları azaltın.",
   "wizards.movie.identity.finalPrompt": "Son Director istemi",
   "wizards.movie.identity.cast": "Karakter kimlikleri",
   "wizards.movie.identity.name": "Karakter adı",

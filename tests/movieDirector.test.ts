@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addScene, lockMovieLine, manifestProblem, newMovie, reviseItem, setSceneInputs } from '../src/lib/movieManifest.ts';
+import { addScene, lockMovieLine, manifestProblem, newMovie, reviseItem, type MovieManifest, setMovieRefmods, setSceneInputs } from '../src/lib/movieManifest.ts';
 import { chainHandoff, chainOf } from '../src/lib/movieChainRun.ts';
 import { shotHandoff } from '../src/lib/movieSegments.ts';
+import { migrateMovieScript } from '../src/lib/movieScript.ts';
 import { applyPlan } from '../src/lib/movieStory.ts';
 
 const model = { name: 'h3.safetensors', path: '/models/h3.safetensors' };
@@ -11,6 +12,7 @@ const make = () => {
   const a = { id: 'mara', name: 'Mara', refmods: ['mara-identity'] }, b = { id: 'theo', name: 'Théo' };
   const media = [
     { path: '/fixture/mara.png', media: 'image' as const, characterId: a.id },
+    { path: '/fixture/theo.png', media: 'image' as const, characterId: b.id },
     { path: '/fixture/mara.wav', media: 'audio' as const, characterId: a.id },
     { path: '/fixture/theo.wav', media: 'audio' as const, characterId: b.id },
   ];
@@ -51,7 +53,7 @@ test('changing reference order renumbers the lanes without changing identity or 
   assert.ok('handoff' in result, JSON.stringify(result));
   const take = result.handoff.directorTakes![0]!;
   assert.deepEqual(take.media.map(({ path, slot }) => [path, slot]), [
-    ['/fixture/theo.wav', 0], ['/fixture/mara.wav', 1], ['/fixture/mara.png', 0],
+    ['/fixture/theo.wav', 0], ['/fixture/mara.wav', 1], ['/fixture/theo.png', 0], ['/fixture/mara.png', 1],
   ]);
   assert.match(take.prompt, /<Audio 2> lends its timbre to <Subject 1> \(S1\)/);
   assert.match(take.prompt, /<Audio 1> lends its timbre to <Subject 2> \(S2\)/);
@@ -76,4 +78,106 @@ test('unknown voices and injected Director labels are blocked, legacy scenes sti
   const handover = shotHandoff(legacy, 'seg-1', model, false, path => path);
   assert.ok('handoff' in handover);
   assert.equal(handover.handoff.directorTakes, undefined);
+});
+
+const prepare = (film: MovieManifest) => shotHandoff(film, 'seg-1', model, true, path => path);
+
+test('authored shots keep exact cut times and put only their own lines after each cut', () => {
+  const film = make(), original = film.items.find(item => item.id === 'seg-1')!;
+  const changed = reviseItem(film, original.id, {
+    scriptShots: [
+      { id: 'wide', at: 0, action: 'Mara approaches the station.', characters: ['mara'] },
+      { id: 'close', at: 1.375, action: 'The camera finds Théo.', characters: ['theo'] },
+    ],
+    dialogue: [
+      { ...original.dialogue![1], shotId: 'close' },
+      { ...original.dialogue![0], shotId: 'wide' },
+      { id: 'n', speaker: 'Narrator', line: 'The last train arrived.', voiceover: true, shotId: 'close' },
+    ],
+  });
+  assert.equal(manifestProblem(changed), undefined);
+  const result = prepare(changed);
+  assert.ok('handoff' in result, JSON.stringify(result));
+  assert.match(result.handoff.positive, /\[Shot 1\][^\n]+On y va \?/);
+  assert.match(result.handoff.positive, /\[Shot 2\] At 00:01\.375[^\n]+Oui\.[^\n]+Voice-over[^\n]+The last train arrived\./);
+  assert.match(result.handoff.positive, /<Subject 1> \(S1\)/);
+  assert.match(result.handoff.positive, /<Subject 2> \(S2\)/);
+  assert.match(JSON.stringify(prepare(reviseItem(changed, original.id, {
+    scriptShots: changed.items.find(item => item.id === original.id)!.scriptShots!.map((shot, n) => n ? { ...shot, at: 5.3 } : shot),
+  }))), /Shot times must increase/);
+});
+
+test('screen dialogue needs permanent identity, a visual binding and a voice, while marked voice-over can be unbound', () => {
+  const film = make(), scene = film.items.find(item => item.id === 'seg-1')!;
+  const without = (path: string) => setSceneInputs(film, scene.id, { ...scene.inputs, refs: scene.inputs!.refs!.filter(ref => !ref.path.endsWith(path)) });
+  assert.match(JSON.stringify(prepare(without('theo.png'))), /associated visual reference/);
+  assert.match(JSON.stringify(prepare(without('theo.wav'))), /associated voice reference/);
+  assert.match(JSON.stringify(prepare(reviseItem(film, scene.id, {
+    dialogue: scene.dialogue!.map(line => line.id === 't' ? { ...line, characterId: undefined } : line),
+  }))), /Assign every on-screen line/);
+  const narration = reviseItem(without('theo.wav'), scene.id, {
+    dialogue: scene.dialogue!.map(line => line.id === 't' ? { ...line, characterId: undefined, voiceover: true } : line),
+  });
+  const result = prepare(narration);
+  assert.ok('handoff' in result, JSON.stringify(result));
+  assert.match(result.handoff.positive, /Voice-over \(S2\) says/);
+});
+
+test('RefMod membership is scoped per take and expanded member budgets fail closed', () => {
+  const film = make(), scene = film.items.find(item => item.id === 'seg-1')!;
+  const mod = { name: 'theo-identity', description: 'Théo', strength: 1, kinds: ['image', 'image'] };
+  const set = { ...film, cast: film.cast.map(person => person.id === 'theo' ? { ...person, refmods: [mod.name] } : person),
+    refmods: [...film.refmods, mod] };
+  const result = prepare(set);
+  assert.ok('handoff' in result, JSON.stringify(result));
+  assert.deepEqual(result.handoff.directorTakes![0]!.refmodKinds, [['image'], ['image', 'image']]);
+  assert.match(result.handoff.positive, /Théo, with the appearance in <Picture 2> and <RefMod 2>/);
+  const next = reviseItem(set, scene.id, { scriptShots: [{ id: 'one', at: 0, action: 'Mara waits alone.', characters: ['mara'] }], dialogue: [scene.dialogue![0]] });
+  const c = chainOf(next, scene.id)!;
+  const chain = chainHandoff(next, c.chain, c.index, model, true, path => path);
+  assert.ok('handoff' in chain, JSON.stringify(chain));
+  assert.deepEqual(chain.handoff.directorTakes!.map(take => take?.refmods.map(row => row.name)),
+    [['mara-identity'], ['mara-identity', 'theo-identity']]);
+  const incompatible = { ...set, refmods: [set.refmods[0], { ...mod, kinds: ['image', 'audio'] }] };
+  assert.match(JSON.stringify(prepare(incompatible)), /require image entries/);
+  const over = { ...set, refmods: [set.refmods[0], { ...mod, kinds: Array(8).fill('image') }] };
+  assert.match(JSON.stringify(prepare(over)), /reference budget including RefMods/);
+  const mods = Array.from({ length: 9 }, (_, n) => ({ ...mod, name: `test-${n}` }));
+  assert.throws(() => setMovieRefmods(film, mods), /at most eight distinct/);
+  const legacy = setSceneInputs({ ...film, refmods: mods.slice(0, 8), items: film.items.map(item => ({ ...item, scripted: undefined })) },
+    scene.id, { ...scene.inputs, refmods: mods.slice(8) });
+  assert.match(JSON.stringify(prepare(legacy)), /refmodLimit/);
+});
+
+test('legacy migration keeps the timed cuts and imports each spoken line once', () => {
+  const film = make(), old = film.items.find(item => item.id === 'seg-1')!;
+  const legacy = { ...old, scripted: undefined, forged: true as const, draft: 'Mara says: "On y va ?".',
+    text: 'subject_definitions:\n<Subject 1> is Mara.\n\ndetailed_description:\n[Shot 1] Mara looks down. <Subject 1> (S1) says: <d>[French] On y va ?</d>\n[Shot 2] At 00:01.375, the camera cuts. Théo nods. Théo says: "Oui.".\n\noverall_soundscape:\nQuiet rain.' };
+  const migrated = migrateMovieScript(legacy, film.cast, () => 'shot-two');
+  assert.deepEqual(migrated.scriptShots?.map(shot => [shot.at, shot.action]), [[0, 'Mara looks down.'], [1.375, 'Théo nods.']]);
+  assert.deepEqual(migrated.dialogue?.map(line => [line.line, line.shotId]), [['On y va ?', 'opening'], ['Oui.', 'shot-two']]);
+  const result = prepare(reviseItem(film, old.id, migrated));
+  assert.ok('handoff' in result, JSON.stringify(result));
+  assert.equal(result.handoff.positive!.match(/<d>/g)?.length, 2);
+  assert.throws(() => migrateMovieScript({ ...legacy, text: legacy.text.replace('is Mara.', 'is Someone else.').replace('On y va ?', 'Other words') }, film.cast, () => 'new'), /scene was kept/);
+  assert.throws(() => migrateMovieScript({ ...legacy, text: legacy.text.replace('At 00:01.375, ', '') }, film.cast, () => 'new'), /scene was kept/);
+});
+
+test('migration can retain text-only tagged dialogue when the legacy subject resolves to the cast', () => {
+  const film = make(), scene = film.items.find(item => item.id === 'seg-1')!;
+  const migrated = migrateMovieScript({ ...scene, dialogue: undefined, text: [
+    'subject_definitions:', '<Subject 1> is Mara, by the station.', 'summary:', 'Mara waits.',
+    'detailed_description:', '[Shot 1] <Subject 1> stands. <Subject 1> (S1) says: <d>[French] On y va ?</d>',
+  ].join('\n') }, film.cast, () => 'new-dialogue');
+  assert.equal(migrated.scriptShots?.[0].action, 'Mara stands.');
+  assert.deepEqual(migrated.dialogue?.map(line => [line.characterId, line.line]), [['mara', 'On y va ?']]);
+});
+
+test('a seamless chain refuses conflicting trims of the same reference file', () => {
+  const film = make(), second = film.items.find(item => item.id === 'seg-2')!;
+  const changed = setSceneInputs(film, second.id, {
+    ...second.inputs, refs: second.inputs!.refs!.map(ref => ref.path.endsWith('theo.wav') ? { ...ref, trimEnd: 4 } : ref),
+  });
+  const c = chainOf(changed, 'seg-1')!;
+  assert.match(JSON.stringify(chainHandoff(changed, c.chain, c.index, model, true, path => path)), /same trim throughout a seamless chain/);
 });

@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "ショット {n}",
+  "wizards.movie.identity.shotTime": "開始（秒）",
+  "wizards.movie.identity.shotAction": "ショットの動作",
+  "wizards.movie.identity.shotCast": "画面に映るその他の登場人物",
+  "wizards.movie.identity.shotRemove": "ショットを削除",
+  "wizards.movie.identity.shotAdd": "ショットを追加",
+  "wizards.movie.identity.lineShot": "セリフのショット",
+  "wizards.movie.identity.voiceover": "画面外の声（音声・映像参照は任意）",
+  "wizards.movie.shot.refmodLimit": "このテイクは RefMod の上限（8枠）を超えています。生成前に参照を減らしてください。",
   "wizards.movie.identity.finalPrompt": "最終Directorプロンプト",
   "wizards.movie.identity.cast": "キャラクターの識別情報",
   "wizards.movie.identity.name": "キャラクター名",

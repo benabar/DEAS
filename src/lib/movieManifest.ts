@@ -55,6 +55,8 @@ export interface MovieItem {
   dialogue?: MovieDialogue[];
   /** Opt-in structured H3 dialogue. Older scenes keep their legacy prompt path. */
   scripted?: true;
+  /** Optional edited shots within this segment, in playback order. */
+  scriptShots?: MovieScriptShot[];
   entry?: string;
   exit?: string;
   /** Segments only: this shot's own diffusion model (its file name as the model list shows it) and LoRAs for that model; unset = the movie's default model, no LoRAs. A continued shot inherits both from the first shot of its chain. */
@@ -111,7 +113,10 @@ export interface MovieRender { source: 'movie' | 'generate'; model?: string; /**
 /** Generate's own bounds for Steps and CFG (Workbench `stepsField`/`cfgField`). */
 export const SAMPLING_LIMITS = { steps: [1, 150], cfg: [0, 30] } as const;
 export const MUSIC_TEXT_LIMITS = { lyrics: 4000, timed: 20000, language: 16, preset: 60, bpm: [10, 300], seconds: [1, 600] } as const;
-export interface MovieDialogue { speaker: string; line: string; delivery?: string; id?: string; characterId?: string; language?: string; locked?: true }
+export interface MovieDialogue { speaker: string; line: string; delivery?: string; id?: string; characterId?: string; language?: string; locked?: true; shotId?: string; voiceover?: true }
+export interface MovieScriptShot { id: string; at: number; action: string; characters?: string[] }
+export const MOVIE_SCRIPT_SHOTS = 32;
+export const MOVIE_SCRIPT_END = 362 / 24;
 /** Automated changes leave hand-authored scenes and locked lines with their original context. */
 export const hasAuthoredDialogue = (scene: MovieItem) => !!(scene.scripted || scene.dialogue?.some(line => line.locked));
 export const protectsScene = (scene: MovieItem) => !!scene.locked || hasAuthoredDialogue(scene);
@@ -245,11 +250,18 @@ function itemProblem(i: unknown, ids: ReadonlySet<string>): string | undefined {
     if (v.model !== undefined && (typeof v.model !== 'string' || v.model.length < 1 || v.model.length > 300 || v.model.includes('\0'))) return `${at}: bad shot model`;
     if (v.family !== undefined && (!isSceneFamily(v.family) || v.model === undefined)) return `${at}: bad shot family`;
     if (v.scripted !== undefined && v.scripted !== true) return `${at}: bad structured scene`;
+    if (v.scriptShots !== undefined && (!Array.isArray(v.scriptShots) || !v.scriptShots.length || v.scriptShots.length > MOVIE_SCRIPT_SHOTS
+      || v.scriptShots.some(s => !s || !idOk(s.id) || !num(s.at, 0, MOVIE_SCRIPT_END) || !textOk(s.action) || s.action.includes('\0')
+        || (s.characters !== undefined && (!Array.isArray(s.characters) || s.characters.length > 32 || s.characters.some(id => !idOk(id))
+          || new Set(s.characters).size !== s.characters.length)))
+      || new Set(v.scriptShots.map(s => s.id)).size !== v.scriptShots.length)) return `${at}: bad structured shots`;
+    const shotIds = new Set(v.scriptShots?.map(s => s.id));
     if (v.dialogue !== undefined && (!Array.isArray(v.dialogue) || v.dialogue.length > MOVIE_LIMITS.dialogue
       || v.dialogue.some(d => !d || typeof d.speaker !== 'string' || d.speaker.length < 1 || d.speaker.length > 80 || typeof d.line !== 'string' || (!v.scripted && d.line.length < 1) || d.line.length > 1000 || (d.id !== undefined && !idOk(d.id)) || (d.characterId !== undefined && !idOk(d.characterId))
         || (d.language !== undefined && !optText(d.language, 40)) || (d.locked !== undefined && (d.locked !== true || !idOk(d.id)))
+        || (d.shotId !== undefined && !shotIds.has(d.shotId)) || (d.voiceover !== undefined && d.voiceover !== true)
         || (v.scripted && !idOk(d.id)) || (d.delivery !== undefined && (typeof d.delivery !== 'string' || d.delivery.length > 200))))) return `${at}: bad dialogue`;
-  } else if (v.seconds !== undefined || v.continuous !== undefined || v.scripted !== undefined || v.dialogue !== undefined || v.entry !== undefined || v.exit !== undefined || v.model !== undefined || v.family !== undefined || v.blend !== undefined) return `${at}: seconds/continuity are segment-only`;
+  } else if (v.seconds !== undefined || v.continuous !== undefined || v.scripted !== undefined || v.scriptShots !== undefined || v.dialogue !== undefined || v.entry !== undefined || v.exit !== undefined || v.model !== undefined || v.family !== undefined || v.blend !== undefined) return `${at}: seconds/continuity are segment-only`;
   return undefined;
 }
 /** The first problem found, or undefined for a valid manifest (schema, bounds, dangling or cyclic dependencies). */
@@ -277,6 +289,7 @@ export function manifestProblem(m: unknown): string | undefined {
   for (const i of v.items) { const id = (i as MovieItem | undefined)?.id; if (typeof id === 'string') { if (ids.has(id)) return `duplicate item id ${id}`; ids.add(id); } }
   for (const i of v.items) { const p = itemProblem(i, ids); if (p) return p; }
   for (const i of v.items) {
+    if (i.scriptShots?.some(s => s.characters?.some(id => !characterIds.has(id)))) return 'bad shot identities';
     const lineIds = i.dialogue?.flatMap(line => line.id ? [line.id] : []) ?? [];
     if (new Set(lineIds).size !== lineIds.length || i.dialogue?.some(line => line.characterId !== undefined && !characterIds.has(line.characterId))) return 'bad dialogue identities';
   }
@@ -347,7 +360,7 @@ const REF_KEYS = new Set(['path', 'media', 'mediaMode', 'second', 'strength', 't
 /** Up to eight different RefMods, strength above 0 and at most 1 (`jobs_video.rs::validate_refmods`). Mirrored by `movie_store.rs`. */
 const refmodsOk = (x: unknown): x is SceneRefMod[] => Array.isArray(x) && x.length <= MOVIE_LIMITS.refmods && new Set(x.map(r => r?.name)).size === x.length
   && x.every(r => !!r && typeof r === 'object' && Object.keys(r).every(k => ['name', 'strength', 'description', 'kinds'].includes(k)) && typeof r.name === 'string' && r.name.length >= 1 && r.name.length <= 300 && !r.name.includes('\0')
-    && num(r.strength, Number.MIN_VALUE, 1) && typeof r.description === 'string' && r.description.length <= MOVIE_LIMITS.refmodText && (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length <= 3 && r.kinds.every((k: unknown) => KINDS.includes(k as SceneMediaKind)))));
+    && num(r.strength, Number.MIN_VALUE, 1) && typeof r.description === 'string' && r.description.length <= MOVIE_LIMITS.refmodText && (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length <= 256 && r.kinds.every((k: unknown) => KINDS.includes(k as SceneMediaKind)))));
 /** The first problem of a scene's inputs (bounded, typed, no unknown keys), or undefined. Mirrored by `movie_store.rs`. */
 export function sceneInputsProblem(x: unknown): string | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return 'not an object';
@@ -859,17 +872,19 @@ export function cutForeignSeams(m: MovieManifest): MovieManifest {
   const scenes = m.items.filter(i => i.kind === 'segment');
   return scenes.reduce((out, s, n) => s.continuous && (sceneFamily(m, s) || (n > 0 && familyAt(m, n - 1))) ? reviseItem(out, s.id, { continuous: false }, true) : out, m);
 }
-/** A list without what the manifest cannot hold (unknown keys, more than eight, a name twice). */
-const cleanRefmods = (list: readonly SceneRefMod[]): SceneRefMod[] => list.filter((r, n) => list.findIndex(x => x.name === r.name) === n).slice(0, MOVIE_LIMITS.refmods)
-  .map(r => ({ name: r.name, strength: Math.min(1, Math.max(0.01, Number.isFinite(r.strength) ? r.strength : 1)), description: r.description.slice(0, MOVIE_LIMITS.refmodText), ...(r.kinds?.length ? { kinds: r.kinds } : {}) }));
+/** Validate the entire selection before changing the saved reference list. */
+const checkedRefmods = (list: readonly SceneRefMod[]): SceneRefMod[] => {
+  if (!refmodsOk(list)) throw new Error('A movie or scene needs at most eight distinct, valid RefMods.');
+  return list.map(r => ({ ...r }));
+};
 /** The RefMods of every scene. Like the other movie-wide settings they count for scenes made from now on: made scenes stay made. */
 export function setMovieRefmods(m: MovieManifest, list: readonly SceneRefMod[]): MovieManifest {
-  const { refmods: _old, ...rest } = m, refmods = cleanRefmods(list);
+  const { refmods: _old, ...rest } = m, refmods = checkedRefmods(list);
   return refmods.length ? { ...rest, refmods } : rest;
 }
 /** A scene's own RefMods, beside its references. A scene with frames refuses them, as in Generate. */
 export const setSceneRefmods = (m: MovieManifest, id: string, list: readonly SceneRefMod[]): MovieManifest =>
-  setSceneInputs(m, id, { ...m.items.find(i => i.id === id)?.inputs, refmods: cleanRefmods(list) });
+  setSceneInputs(m, id, { ...m.items.find(i => i.id === id)?.inputs, refmods: checkedRefmods(list) });
 /** The dials of every MiniMax H3 scene without its own list. */
 export const setMovieDials = (m: MovieManifest, dials: readonly DialRow[]): MovieManifest => setRender(m, { dials: dials.length ? dials.slice(0, DIAL_ROWS) : undefined });
 /** A scene's own dials (`undefined` = the movie's again, an empty list = none); a revision, so a made scene goes outdated. */

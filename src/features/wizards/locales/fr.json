@@ -1,4 +1,13 @@
 {
+  "wizards.movie.identity.shot": "Plan {n}",
+  "wizards.movie.identity.shotTime": "Début (secondes)",
+  "wizards.movie.identity.shotAction": "Action du plan",
+  "wizards.movie.identity.shotCast": "Autres personnages à l’écran",
+  "wizards.movie.identity.shotRemove": "Supprimer le plan",
+  "wizards.movie.identity.shotAdd": "Ajouter un plan",
+  "wizards.movie.identity.lineShot": "Plan de la réplique",
+  "wizards.movie.identity.voiceover": "Voix off (références audio et visuelles facultatives)",
+  "wizards.movie.shot.refmodLimit": "Cette prise dépasse les huit emplacements RefMod. Retire des références avant de la lancer.",
   "wizards.movie.identity.finalPrompt": "Prompt final du Director",
   "wizards.movie.identity.cast": "Identités des personnages",
   "wizards.movie.identity.name": "Nom du personnage",

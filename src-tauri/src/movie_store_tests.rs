@@ -614,9 +614,13 @@ fn structured_dialogue_and_cast_round_trip_without_changing_the_manifest_version
     let segment = movie["items"].as_array_mut().unwrap().iter_mut()
         .find(|item| item["kind"] == "segment").unwrap();
     segment["scripted"] = json!(true);
+    segment["scriptShots"] = json!([
+        {"id":"opening","at":0,"action":"Mara waits.","characters":["actor-mara"]},
+        {"id":"close","at":1.375,"action":"The lights turn off.","characters":[]}
+    ]);
     segment["dialogue"] = json!([{
-        "id":"line-1","speaker":"Mara","characterId":"actor-mara","language":"French","locked":true,"line":"Prête ?"
-    }]);
+        "id":"line-1","speaker":"Mara","characterId":"actor-mara","language":"French","locked":true,"line":"Prête ?","shotId":"opening"
+    }, {"id":"line-2","speaker":"Narrator","line":"It was late.","shotId":"close","voiceover":true}]);
     let text = movie.to_string();
     save(dir.path(), &text).unwrap();
     assert_eq!(open(dir.path(), "film1").unwrap(), text);

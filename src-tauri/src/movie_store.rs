@@ -158,7 +158,7 @@ fn refmods_ok(v: &Value) -> bool {
                         .is_some_and(|d| d.encode_utf16().count() <= 2000)
                     && r.get("kinds").is_none_or(|k| {
                         k.as_array().is_some_and(|k| {
-                            k.len() <= 3
+                            k.len() <= 256
                                 && k.iter().all(|k| {
                                     matches!(k.as_str(), Some("image" | "video" | "audio"))
                                 })
@@ -527,6 +527,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
             "blend",
             "dialogue",
             "scripted",
+            "scriptShots",
             "entry",
             "exit",
             "model",
@@ -596,6 +597,23 @@ pub fn problem(m: &Value) -> Option<&'static str> {
             }
             let scripted = i["scripted"] == true;
             if i.get("scripted").is_some() && !scripted { return Some("bad structured scene"); }
+            let mut shot_ids = HashSet::new();
+            if let Some(shots) = i.get("scriptShots") {
+                let valid = shots.as_array().is_some_and(|shots| {
+                    (1..=32).contains(&shots.len()) && shots.iter().all(|shot| {
+                        shot["id"].as_str().is_some_and(|id| id_ok(id) && shot_ids.insert(id))
+                            && shot["at"].as_f64().is_some_and(|t| (0.0..=362.0 / 24.0).contains(&t))
+                            && text_ok(&shot["action"])
+                            && shot.get("characters").is_none_or(|ids| {
+                                let mut seen = HashSet::new();
+                                ids.as_array().is_some_and(|ids| ids.len() <= 32 && ids.iter().all(|id| {
+                                    id.as_str().is_some_and(|id| cast.contains(id) && seen.insert(id))
+                                }))
+                            })
+                    })
+                });
+                if !valid { return Some("bad structured shots"); }
+            }
             if let Some(d) = i.get("dialogue") {
                 let mut line_ids = HashSet::new();
                 let ok = d.as_array().is_some_and(|a| {
@@ -611,6 +629,8 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                                 && x.get("id").is_none_or(|v| v.as_str().is_some_and(|id| id_ok(id) && line_ids.insert(id)))
                                 && x.get("characterId").is_none_or(|v| v.as_str().is_some_and(|id| cast.contains(id)))
                                 && opt_text(x.get("language"), 40)
+                                && x.get("shotId").is_none_or(|v| v.as_str().is_some_and(|id| shot_ids.contains(id)))
+                                && x.get("voiceover").is_none_or(|v| v == true)
                                 && x.get("locked").is_none_or(|v| v == true && x.get("id").is_some())
                                 && x.get("delivery").is_none_or(|v| {
                                     v.as_str().is_some_and(|s| s.chars().count() <= 200)
