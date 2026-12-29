@@ -1,3 +1,5 @@
+import type { MovieDirectorTake } from '../../lib/movieDirector';
+import { logMovieNotice } from '../../lib/movieStoryRun';
 import { PromptTagOptions } from './PromptTagOptions';
 import { ImageReferencesManager } from './ImageReferencesManager';
 import { rememberH3ReferenceDraft, restoreH3ReferenceDraft } from './h3ReferenceDrafts';
@@ -149,13 +151,13 @@ import { StepVideo } from './StepVideo';
 import { NativeVideo, nativeVideo } from './NativeVideo';
 import { TemporalPreview } from './TemporalPreview';
 import { type VideoPref,type LatentPref,defaultLatent,isLatentPref,type RegeneratePref,defaultRegenerate,currentRegenerate,isRegeneratePref,latentModels,defaultLayout,defaultVideo,isVideoPref,modelCategories,supportedModelFormat,supportedLoraFormat,type Lora,LORA_STRENGTH_MEMORY,isLoraStrengths,isLoras,isFaceRefineSettings,h3ScalingKey,videoPipelines,outputKind,isImagePipe,draftPipe,randomSeed,isSeed,isWildcardSeed,isSeeds,dockTabs,pipelines,type Pipeline,inBounds,isAbc,isMusicGeneration,isMusicDuration,editModes } from './workbenchPrefs';
-export interface WorkbenchProps { beginner?:boolean; beginnerPage?:BeginnerPage; onBeginnerPage?:(page:BeginnerPage)=>void; endpoint:string; ownedBackend?:boolean; planVisible?:boolean; forgeHost?:HTMLElement|null; forgeActive?:boolean; onOpenPromptForge?:()=>void; onH3ForgeAvailable?:(available:boolean)=>void; onOpenVideoPost?:()=>void; /** Environment folders: models are listed directly from disk (without it the running backend is asked), output enables direct previews of finished files. `extraModels` are additional model roots on other drives. */ roots?:MediaRoots&{models?:string;extraModels?:string[]}; /** Environment root for Prompt Forge (its saved LLM endpoint). */ root?:string; /** Prompts sent from the Prompt Forge tab; `n` changes per send. */ incoming?:{positive:string;negative:string;n:number;canvas?:ForgeSendCanvas}; onCanvasContext?:(context:ForgeCanvasContext|undefined)=>void; /** A picture Chat asks Generate to draw with its current settings; `id` changes per ask. */ chatRender?:ChatRenderRequest; onChatRender?:(id:string,outcome:ChatRenderOutcome)=>void; /** What Chat can draw with right now. */ onChatStudio?:(studio:ChatStudio)=>void; /** Media's right-click "Open in Media Analysis". */ onAnalyze?:(item:MediaItem)=>void; /** Hands Media Analysis' frame picker the input actions a picture would get here. */ onFrameActions?:(actions:(item:MediaItem)=>MediaAction[])=>void; /** A Dark Wizards draft to prepare here, and with `run` started through Generate's own Run path; `n` changes per hand-over. `run` reports that hand-over's progress and result. */ wizard?:WizardHandoff; onWizardApplied?:(n:number,error?:string,run?:WizardRun)=>void; /** Why SAM 3.1 text→mask cannot run here (empty when it can), so the wizard can disable its masked one-click run. */ /** What Generate is running that a wizard hand-over would disturb. */ onWizardBusy?:(busy:WizardBusy)=>void; onSamAvailability?:(reason:string)=>void; /** The Grid wizard's starting point: the current draft, reported while it changes. */ onGridBase?:(base:GridBase)=>void }
+export interface WorkbenchProps { isolatedModels?:LocalModel[]; beginner?:boolean; beginnerPage?:BeginnerPage; onBeginnerPage?:(page:BeginnerPage)=>void; endpoint:string; ownedBackend?:boolean; planVisible?:boolean; forgeHost?:HTMLElement|null; forgeActive?:boolean; onOpenPromptForge?:()=>void; onH3ForgeAvailable?:(available:boolean)=>void; onOpenVideoPost?:()=>void; /** Environment folders: models are listed directly from disk (without it the running backend is asked), output enables direct previews of finished files. `extraModels` are additional model roots on other drives. */ roots?:MediaRoots&{models?:string;extraModels?:string[]}; /** Environment root for Prompt Forge (its saved LLM endpoint). */ root?:string; /** Prompts sent from the Prompt Forge tab; `n` changes per send. */ incoming?:{positive:string;negative:string;n:number;canvas?:ForgeSendCanvas}; onCanvasContext?:(context:ForgeCanvasContext|undefined)=>void; /** A picture Chat asks Generate to draw with its current settings; `id` changes per ask. */ chatRender?:ChatRenderRequest; onChatRender?:(id:string,outcome:ChatRenderOutcome)=>void; /** What Chat can draw with right now. */ onChatStudio?:(studio:ChatStudio)=>void; /** Media's right-click "Open in Media Analysis". */ onAnalyze?:(item:MediaItem)=>void; /** Hands Media Analysis' frame picker the input actions a picture would get here. */ onFrameActions?:(actions:(item:MediaItem)=>MediaAction[])=>void; /** A Dark Wizards draft to prepare here, and with `run` started through Generate's own Run path; `n` changes per hand-over. `run` reports that hand-over's progress and result. */ wizard?:WizardHandoff; onWizardApplied?:(n:number,error?:string,run?:WizardRun)=>void; /** Why SAM 3.1 text→mask cannot run here (empty when it can), so the wizard can disable its masked one-click run. */ /** What Generate is running that a wizard hand-over would disturb. */ onWizardBusy?:(busy:WizardBusy)=>void; onSamAvailability?:(reason:string)=>void; /** The Grid wizard's starting point: the current draft, reported while it changes. */ onGridBase?:(base:GridBase)=>void }
 /** Text-to-image workbench: settings left, preview over the prompts, queue right, bottom dock with Media · Models · LoRAs tabs. */
 export function Workbench(props:WorkbenchProps){
  const [project,setProject]=useState<ProjectSnapshot|null>(null);
  return <PreferencePersistenceContext.Provider value={!project&&!props.beginner}><WorkbenchContent {...props} project={project} onProject={setProject}/></PreferencePersistenceContext.Provider>;
 }
-function WorkbenchContent({beginner=false,beginnerPage='generate',onBeginnerPage,endpoint,ownedBackend=false,roots={},root,incoming,onCanvasContext,chatRender,onChatRender,onChatStudio,onAnalyze,onFrameActions,onWizardApplied,onSamAvailability,onWizardBusy,onGridBase,wizard,onOpenVideoPost,forgeHost,forgeActive=true,onOpenPromptForge,onH3ForgeAvailable,planVisible=false,project,onProject}:WorkbenchProps&{project:ProjectSnapshot|null;onProject:(project:ProjectSnapshot|null)=>void}){
+function WorkbenchContent({isolatedModels,beginner=false,beginnerPage='generate',onBeginnerPage,endpoint,ownedBackend=false,roots={},root,incoming,onCanvasContext,chatRender,onChatRender,onChatStudio,onAnalyze,onFrameActions,onWizardApplied,onSamAvailability,onWizardBusy,onGridBase,wizard,onOpenVideoPost,forgeHost,forgeActive=true,onOpenPromptForge,onH3ForgeAvailable,planVisible=false,project,onProject}:WorkbenchProps&{project:ProjectSnapshot|null;onProject:(project:ProjectSnapshot|null)=>void}){
  const {t,locale}=useI18n();const native=isTauri();const linuxVideo=nativeVideo();const modelsDir=roots.models;const outputDir=roots.output;const extraModelsKey=(roots.extraModels??[]).join('\n');
  const [media,setMedia]=useState<MediaItem|null>(null);
  const [browsed,setBrowsed]=useState<MediaItem|null>(null);
@@ -475,7 +477,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
   }
  }
  // A new root supersedes a pending scan; old replies must not restore the previous folder.
- useEffect(()=>{setModels(null);if(modelsDir)void load(true);else setScanning(false);return()=>{epoch.current++;};},[modelsDir,extraModelsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{if(isolatedModels){setModels(isolatedModels);setScanning(false);return;}setModels(null);if(modelsDir)void load(true);else setScanning(false);return()=>{epoch.current++;};},[modelsDir,extraModelsKey,isolatedModels]); // eslint-disable-line react-hooks/exhaustive-deps
  // Files placed by hand reach the backend lists before the saved index knows them. Say so next to Reload;
  // scanning stays an explicit action (no implicit rescans, see the refocus fix).
  const indexGap=dockTab==='models'&&native&&modelsDir&&choices&&models&&!scanning
@@ -1182,7 +1184,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
  /** `only` = Post-process: the refine/upscale pass alone on that image (an image-to-image job), without a first generation. */
  /** `step` = a continuity planner step (H3): its seconds and action replace the controls, and the finished job's clip is pinned to it. */
  async function run(only?:{image:string;size:Size;src:string;item:MediaItem;upscaleOnly?:boolean},step?:{index:number;all:boolean},chat?:{positive:string;negative:string;size?:Size;started?:(job:JobStatus,intent:DiagnosticImageIntentV1,refined?:Promise<JobStatus|null>)=>void}):Promise<{job:JobStatus;intent:DiagnosticImageIntentV1|VideoIntentV1|MusicIntentV1}|undefined>{
-  if(!native||stopLock.current||admissionBlocked||samBusy||nativeRefining||scanning||((step||autoPlan||planRun.current||resolving)&&(!step||serialBlocked)))return;
+  if(isolatedModels||!native||stopLock.current||admissionBlocked||samBusy||nativeRefining||scanning||((step||autoPlan||planRun.current||resolving)&&(!step||serialBlocked)))return;
   if(step&&!continuityOn)return;
   if(!isMusic&&wildcardPacks.pending)return;
   if(!checkpoint){setError(t('studio.run.noModels'));return;}
@@ -1360,6 +1362,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
    latentUpscale:latentEnabled?learnedUpscale():regenerateEnabled?regenerateUpscale():undefined,ltxLatentModel:latentEnabled?latentModel:undefined,faceRefine:faceRefine.auto?faceRefineBlock:undefined,streamDecode,dials,dialSpan},vf,naming,out,nameOf,cont);
  }
  const wizardRunning=useRef(false);
+ const movieDirector=useRef<{ n:number; epoch:number; chain:boolean; takes:(MovieDirectorTake|null)[]; refmods:WizardHandoff['refmods'] }|null>(null);
  const draftAvailable=isVideo&&videoFamily==='minimax-h3'&&!continuityOn;
  const draftProblem=draftAvailable&&keepDraft&&(optionsPref.output?.container??'').startsWith('Animated')?t('studio.drafts.container'):'';
  const draftKept=draftAvailable&&keepDraft&&!draftProblem&&!beginner /* its switch is an Advanced control */;
@@ -1388,11 +1391,33 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
   try{
    const uploads=new Set<string>();
    const identify=(item:MediaItem,force=false)=>{const name=!force&&comfyName(item);if(name)return name;uploads.add(item.path!);return item.path!;};
-   const draft={...structuredClone(buildVideoIntent(videoFamily,naming,out,identify,cont)),seed:capturedSeed};
+   let draft={...structuredClone(buildVideoIntent(videoFamily,naming,out,identify,cont)),seed:capturedSeed};
+   const held = movieDirector.current;
+   const guarded = held && (step ? held.chain && moviePlan?.n === held.n : !held.chain && (held.epoch === draftEpoch.current || wizardRunning.current)) ? held.takes[step?.index ?? 0] : null;
+   if(guarded){
+    if(draft.family!=='minimax-h3' || draft.h3.mode!=='REF2VA' || JSON.stringify(refmods)!==JSON.stringify(held?.refmods??[]) || (step ? cont?.continuity.action!==guarded.prompt : positive!==guarded.prompt)){
+     throw new Error(t('wizards.movie.shot.scriptError'));
+    }
+    const expected=guarded.media.map(({path,...item})=>({...item,file:path}));
+    const actual=draft.h3.media??[];
+    if(actual.length!==expected.length || actual.some((item,n)=> {
+     const want=expected[n];
+     return item.type!==want.type||item.file!==want.file||item.slot!==want.slot||item.mediaMode!==want.mediaMode||
+       item.trimStart!==want.trimStart||item.trimEnd!==want.trimEnd||item.soundtrack;
+    }))throw new Error(t('wizards.movie.shot.scriptError'));
+    // Keep the approved script independent of Studio wildcard and prompt transforms.
+    const { refmods: _original, ...h3 } = draft.h3;
+    draft={...draft,positivePrompt:guarded.prompt,h3:{...h3,...(guarded.refmods.length?{refmods:guarded.refmods}:{})}};
+   }
    const names=new Map(await Promise.all([...uploads.keys()].map(async path=>[path,await uploadInput(endpoint,path)] as const)));
    // Replace only upload placeholders in the captured draft, never rebuild from controls after awaits.
    const intent=JSON.parse(JSON.stringify(draft),(key,value:unknown)=>['image','file','sourceVideo','firstFrame','lastFrame'].includes(key)&&typeof value==='string'&&names.has(value)?names.get(value):value) as VideoIntentV1;
    if(!activeRun(ticket))return;
+   if(guarded && held!==movieDirector.current)throw new Error(t('wizards.movie.shot.scriptError'));
+   if(guarded && intent.family==='minimax-h3'){
+    const finalMedia=guarded.media.map(({path,...item})=>({...item,file:names.get(path)??path}));
+    Object.assign(intent,{movieApproval:{prompt:guarded.prompt,media:finalMedia,refmods:guarded.refmods,refmodKinds:guarded.refmodKinds}});
+   }
    admitted=true;
    const job=await runWorkbenchJob(endpoint,Object.freeze(intent),ticket.admissionEpoch);
    if(activeRun(ticket)){
@@ -1405,7 +1430,7 @@ const loadChoices=()=>{if(native&&!choices&&endpoint.trim())void refreshChoices(
     else if(job.state==='failed'||job.state==='cancelled')movie.endStep();
    }
    return activeRun(ticket)?{job,intent}:undefined;
-  }catch(e){if(activeRun(ticket)){setError(e instanceof Error?e.message:String(e));movie.stopRunAll(moviePlan?.n);}}
+  }catch(e){if(activeRun(ticket)){if(movieDirector.current)logMovieNotice('director-run-blocked');setError(e instanceof Error?e.message:String(e));movie.stopRunAll(moviePlan?.n);}}
   finally{if(step)preparingStep.current=null;finishRun(ticket,admitted);}
  }
  // Re-attach the plan's pinned source to the current backend endpoint. The read happens only on an explicit run, keeps
@@ -2225,6 +2250,7 @@ const promptTools=forgeContext&&<>
   // rewrite the draft the user's next step is built from, and a chain that is only prepared would be run by the user's Run all.
   // A grid's restore still passes. A refused hand-over touches nothing, so an earlier one's pending start stays its own.
   if(userPlanRunning&&!(wizard.continuity&&wizard.run)&&!wizard.grid?.restore){wizardRefused.current=wizard.n;onWizardApplied?.(wizard.n,t('wizards.busy.plan'));return;}
+  movieDirector.current=null;
   wizardApplied.current=wizard.n;wizardJob.current=undefined;movie.reset();setWizardStart(undefined);setWizardMask(undefined);setHeldRun(undefined);
   if(wizard.source==='grid'){applyGridHandoff(wizard);return;}
   const fail=(key:string)=>{setError(t(key));onWizardApplied?.(wizard.n,t(key));};
@@ -2241,6 +2267,7 @@ const promptTools=forgeContext&&<>
   sourceEpoch.current++;setEditorSnapshot(undefined);setLayers([]);setMasked(false);setMediaSize(null);setBrowsed(null);setSelectedJob('');
   const draft=wizardDraft(wizard,comfyName);
   if(!draft){fail('wizards.handoff.model');return;}
+  if(wizard.directorTakes)movieDirector.current={n:wizard.n,epoch:draftEpoch.current,chain:!!wizard.continuity,takes:structuredClone(wizard.directorTakes),refmods:structuredClone(draft.refmods??[])};
   setImageRefs(draft.imageRefs);setMedia(draft.media);
   if(draft.video){
    // Video hand-overs reset the other inputs; a Replace video step keeps its clip as the guide, a Movie Maker shot has none.
@@ -2829,7 +2856,7 @@ const promptTools=forgeContext&&<>
  const stopCurrent=jobs.find(j=>j.id===stopChoice?.jobId);
  const stopCurrentReason=!stopCurrent?'studio.run.stop.noCurrent':!stopAvailable?'studio.run.stop.unsupported':stopCurrent.state==='unknown'?'studio.run.stop.unknown':!stoppable(stopCurrent)?'studio.run.stop.inactive':'';
  const runControls=(<div className="wb-run-actions">
-     <button ref={runButton} type="button" className="aio-confirm-button wb-run" data-run disabled={(beginner&&!family?.defaults&&!(model&&beginnerTarget(model)))||!native||scanning||admissionBlocked||samBusy||nativeRefining||autoPlan||resolving||!!planRun.current||!!sizeError||(inpaint&&!masked)||!checkpoint||backendPending||(!isMusic&&wildcardPacks.pending)||unavailable.length>0||musicNeedsStyle||historyProblems.length>0} title={beginner&&!family?.defaults&&!(model&&beginnerTarget(model))?t('beginner.unknownFamily'):!native?t('studio.backendHelp'):backendPending?t('studio.run.backendPending'):historyProblems.length?t('studio.history.blocked',{items:historyProblems.join(' · ')}):busy||current?undefined:!isMusic&&wildcardPacks.pending?t('wildpacks.resolving'):sizeError?t(sizeError,{multiple:String(grid)}):inpaint&&!masked?t('studio.run.edit.needsMask'):!checkpoint?t(why(pipeline)||'studio.run.noModels'):unavailable.length?t('studio.quick.unavailable',{names:unavailable.join(', ')}):musicNeedsStyle?t('studio.music.needsStyle'):undefined} onClick={()=>void run()}>{t('studio.run.run')}</button>{(working||current||nativeRefining||autoPlan||resolving||preparing>0||frontendAdmitting||stopping||(!recovered&&!!error))&&<button type="button" ref={stopTrigger} className="wb-run-stop" data-run-stop aria-haspopup={stopQueue>1?'menu':undefined} aria-expanded={stopQueue>1||stopChoice?!!stopChoice:undefined} disabled={stopping} aria-label={t('studio.run.stop.label')} title={t(stopQueue>1?'studio.run.stop.hint':'studio.run.stop.current')} onClick={()=>{if(stopQueue<=1){void stop();return;}setStopChoice(stopChoice?null:{jobId:(jobs.find(j=>j.state==='running')??current)?.id??''});}}>{t(stopping?'studio.run.stop.stopping':'studio.run.stop.label')}</button>}{stopChoice&&<div ref={stopMenu} role="menu" data-run-stop-choice className="media-menu wb-stop-menu" aria-label={t('studio.run.stop.choose')}>
+     <button ref={runButton} type="button" className="aio-confirm-button wb-run" data-run disabled={!!isolatedModels||(beginner&&!family?.defaults&&!(model&&beginnerTarget(model)))||!native||scanning||admissionBlocked||samBusy||nativeRefining||autoPlan||resolving||!!planRun.current||!!sizeError||(inpaint&&!masked)||!checkpoint||backendPending||(!isMusic&&wildcardPacks.pending)||unavailable.length>0||musicNeedsStyle||historyProblems.length>0} title={beginner&&!family?.defaults&&!(model&&beginnerTarget(model))?t('beginner.unknownFamily'):!native?t('studio.backendHelp'):backendPending?t('studio.run.backendPending'):historyProblems.length?t('studio.history.blocked',{items:historyProblems.join(' · ')}):busy||current?undefined:!isMusic&&wildcardPacks.pending?t('wildpacks.resolving'):sizeError?t(sizeError,{multiple:String(grid)}):inpaint&&!masked?t('studio.run.edit.needsMask'):!checkpoint?t(why(pipeline)||'studio.run.noModels'):unavailable.length?t('studio.quick.unavailable',{names:unavailable.join(', ')}):musicNeedsStyle?t('studio.music.needsStyle'):undefined} onClick={()=>void run()}>{t('studio.run.run')}</button>{(working||current||nativeRefining||autoPlan||resolving||preparing>0||frontendAdmitting||stopping||(!recovered&&!!error))&&<button type="button" ref={stopTrigger} className="wb-run-stop" data-run-stop aria-haspopup={stopQueue>1?'menu':undefined} aria-expanded={stopQueue>1||stopChoice?!!stopChoice:undefined} disabled={stopping} aria-label={t('studio.run.stop.label')} title={t(stopQueue>1?'studio.run.stop.hint':'studio.run.stop.current')} onClick={()=>{if(stopQueue<=1){void stop();return;}setStopChoice(stopChoice?null:{jobId:(jobs.find(j=>j.state==='running')??current)?.id??''});}}>{t(stopping?'studio.run.stop.stopping':'studio.run.stop.label')}</button>}{stopChoice&&<div ref={stopMenu} role="menu" data-run-stop-choice className="media-menu wb-stop-menu" aria-label={t('studio.run.stop.choose')}>
     <button type="button" role="menuitem" data-run-stop-current disabled={!!stopCurrentReason||stopping} title={stopCurrentReason?t(stopCurrentReason):undefined} aria-describedby={stopCurrentReason?'studio-stop-current-reason':undefined} onClick={()=>{if(stopCurrent&&!stopCurrentReason){setStopChoice(null);void stopJob(stopCurrent);}}}>{t('studio.run.stop.current')}</button>{stopCurrentReason&&<small id="studio-stop-current-reason">{t(stopCurrentReason)}</small>}
     <button type="button" role="menuitem" data-run-stop-all disabled={stopping} onClick={()=>{setStopChoice(null);void stop();}}>{t('studio.run.stop.all')}</button>
    </div>}<span id="project-actions-slot" hidden={beginner}/></div>);

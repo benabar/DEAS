@@ -35,6 +35,7 @@ const busyReasons = { movie: 'wizards.movie.run.running', plan: 'wizards.busy.pl
 /** `target` is the picture to change (reference 1 / picture to edit); `object` the optional picture whose content goes in (reference 2). */
 type Slot = 'target' | 'object';
 export interface DarkWizardsProps {
+  isolatedModels?: WizardModel[];
   active?: boolean;
   roots?: { models?: string; extraModels?: string[]; input?: string; output?: string };
   /** Environment root: the LLM configuration Prompt Forge uses (Movie Maker's story planner shares it). */
@@ -59,11 +60,11 @@ export interface DarkWizardsProps {
 }
 
 /** Dark Wizards: preset-driven helpers that pick model, pipeline and prompt, then prepare Generate. They never run anything themselves. */
-export function DarkWizards({ active = false, roots, root, onPrepare, outcome, onOpenGenerate, handoff, sam, busy = '', onMovieRunning, endpoint, gridBase }: DarkWizardsProps) {
+export function DarkWizards({ active = false, roots, root, onPrepare, outcome, onOpenGenerate, handoff, sam, busy = '', onMovieRunning, endpoint, gridBase, isolatedModels }: DarkWizardsProps) {
   const { t } = useI18n();
   const native = isTauri();
   const [wizardId, setWizardId] = useState(builtinWizards[0]?.id ?? '');
-  const [movie, setMovie] = useState(false);
+  const [movie, setMovie] = useState(isolatedModels !== undefined);
   // What Movie Maker is working on, shown on its entry even while another wizard is open.
   const [movieWorking, setMovieWorking] = useState('');
   // *Make the movie* is under way, between its Generate jobs too.
@@ -107,13 +108,14 @@ export function DarkWizards({ active = false, roots, root, onPrepare, outcome, o
 
   const modelsRoot = roots?.models, extraKey = (roots?.extraModels ?? []).join('\n');
   const look = async (refresh = false) => {
+    if (isolatedModels) { setModels(isolatedModels); return; }
     if (!native || !modelsRoot) { setModels([]); return; }
     const mine = ++scan.current; setScanError('');
     try { const list = await scanModels(modelsRoot, extraKey ? extraKey.split('\n') : [], refresh); if (mine === scan.current) setModels(list); }
     catch (e) { if (mine === scan.current) { setModels([]); setScanError(e instanceof Error ? e.message : String(e)); } }
   };
   // Read-only scan of the models folders (the native index); nothing is hashed, fetched or downloaded.
-  useEffect(() => { if (active || models === null) void look(); }, [active, modelsRoot, extraKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active || models === null) void look(); }, [active, modelsRoot, extraKey, isolatedModels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fields = wizard?.looks ? { ...typed, look: lookText(wizard, looks) } : typed;
   const slots: Slot[] = wizard?.object ? ['target', 'object'] : ['target'];

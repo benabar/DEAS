@@ -140,10 +140,12 @@ fn scene_inputs_problem(v: &Value) -> Option<&'static str> {
 }
 
 /// Same rules as `movieManifest.ts::refmodsOk`: up to eight different names, strength in (0, 1], a bounded description, known kinds.
-fn refmods_ok(v: &Value) -> bool {
+fn refmods_ok(v: &Value) -> bool { refmods_ok_limit(v, 8) }
+
+fn refmods_ok_limit(v: &Value, limit: usize) -> bool {
     v.as_array().is_some_and(|a| {
         let names: HashSet<&str> = a.iter().filter_map(|r| r["name"].as_str()).collect();
-        a.len() <= 8
+        a.len() <= limit
             && names.len() == a.len()
             && a.iter().all(|r| {
                 r.as_object().is_some_and(|o| {
@@ -158,7 +160,7 @@ fn refmods_ok(v: &Value) -> bool {
                         .is_some_and(|d| d.encode_utf16().count() <= 2000)
                     && r.get("kinds").is_none_or(|k| {
                         k.as_array().is_some_and(|k| {
-                            k.len() <= 3
+                            k.len() <= 256
                                 && k.iter().all(|k| {
                                     matches!(k.as_str(), Some("image" | "video" | "audio"))
                                 })
@@ -306,6 +308,27 @@ pub fn problem(m: &Value) -> Option<&'static str> {
     if !positive(o.get("targetSeconds")) {
         return Some("bad target length");
     }
+    let mut cast = HashSet::new();
+    for identities in [o.get("cast"), o.get("characters")].into_iter().flatten() {
+        let mut own_ids = HashSet::new();
+        let mut owned_mods = HashSet::new();
+        if !identities.as_array().is_some_and(|rows| {
+            rows.len() <= 32 && rows.iter().all(|person| {
+                person["id"].as_str().is_some_and(|id| id_ok(id) && own_ids.insert(id))
+                    && person["name"].as_str().is_some_and(|name| !name.trim().is_empty() && name.chars().count() <= 80)
+                    && person.get("refmods").is_none_or(|mods| mods.as_array().is_some_and(|mods| {
+                        mods.len() <= 8 && mods.iter().all(|name| name.as_str().is_some_and(|name|
+                            !name.trim().is_empty() && name.chars().count() <= 300 && owned_mods.insert(name)))
+                    }))
+            })
+        }) {
+            return Some("bad movie identities");
+        }
+        cast.extend(own_ids);
+    }
+    if o.get("identityRefmods").is_some_and(|rows| !refmods_ok_limit(rows, 256)) {
+        return Some("bad identity RefMods");
+    }
     if let Some(pool) = o.get("media") {
         let ok = pool.as_array().is_some_and(|a| {
             let paths: HashSet<&str> = a.iter().filter_map(|x| x["path"].as_str()).collect();
@@ -318,6 +341,8 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                                 [
                                     "path",
                                     "media",
+                                    "characterId",
+                                    "sourceDuration",
                                     "note",
                                     "role",
                                     "label",
@@ -332,6 +357,8 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                             }) && people_ok(o)
                         })
                         // The Director options every scene reference of this medium gets (as in Prompt Forge).
+                        && x.get("characterId").is_none_or(|v| v.as_str().is_some_and(|id| cast.contains(id)))
+                        && x.get("sourceDuration").is_none_or(|v| v.as_f64().is_some_and(|s| (0.001..=36000.0).contains(&s)))
                         && opt_text(x.get("instructions"), 4000)
                         // `placedBy: "plan"`: the planner put it into scenes (a new plan may move it).
                         && x.get("placedBy").is_none_or(|v| v.as_str() == Some("plan"))
@@ -508,6 +535,10 @@ pub fn problem(m: &Value) -> Option<&'static str> {
             "continuous",
             "blend",
             "dialogue",
+            "scripted",
+            "activeCast",
+            "directorIssue",
+            "scriptShots",
             "entry",
             "exit",
             "model",
@@ -575,7 +606,35 @@ pub fn problem(m: &Value) -> Option<&'static str> {
             }) {
                 return Some("bad shot family");
             }
+            let scripted = i["scripted"] == true;
+            if i.get("scripted").is_some() && !scripted { return Some("bad structured scene"); }
+            let mut active = HashSet::new();
+            if !opt_text(i.get("directorIssue"), 1000)
+                || i.get("activeCast").is_some_and(|v| !v.as_array().is_some_and(|rows| {
+                    rows.len() <= 32 && rows.iter().all(|row| row.as_str().is_some_and(|id| cast.contains(id) && active.insert(id)))
+                }))
+            {
+                return Some("bad active cast or Director diagnostic");
+            }
+            let mut shot_ids = HashSet::new();
+            if let Some(shots) = i.get("scriptShots") {
+                let valid = shots.as_array().is_some_and(|shots| {
+                    (1..=32).contains(&shots.len()) && shots.iter().all(|shot| {
+                        shot["id"].as_str().is_some_and(|id| id_ok(id) && shot_ids.insert(id))
+                            && shot["at"].as_f64().is_some_and(|t| (0.0..=362.0 / 24.0).contains(&t))
+                            && text_ok(&shot["action"])
+                            && shot.get("characters").is_none_or(|ids| {
+                                let mut seen = HashSet::new();
+                                ids.as_array().is_some_and(|ids| ids.len() <= 32 && ids.iter().all(|id| {
+                                    id.as_str().is_some_and(|id| cast.contains(id) && seen.insert(id))
+                                }))
+                            })
+                    })
+                });
+                if !valid { return Some("bad structured shots"); }
+            }
             if let Some(d) = i.get("dialogue") {
+                let mut line_ids = HashSet::new();
                 let ok = d.as_array().is_some_and(|a| {
                     a.len() <= MAX_DIALOGUE
                         && a.iter().all(|x| {
@@ -584,7 +643,14 @@ pub fn problem(m: &Value) -> Option<&'static str> {
                                 .is_some_and(|c| (1..=80).contains(&c.chars().count()))
                                 && x.get("line")
                                     .and_then(Value::as_str)
-                                    .is_some_and(|l| (1..=1000).contains(&l.chars().count()))
+                                    .is_some_and(|l| (scripted || !l.is_empty()) && l.chars().count() <= 1000)
+                                && (x.get("id").is_some() || !scripted)
+                                && x.get("id").is_none_or(|v| v.as_str().is_some_and(|id| id_ok(id) && line_ids.insert(id)))
+                                && x.get("characterId").is_none_or(|v| v.as_str().is_some_and(|id| cast.contains(id)))
+                                && opt_text(x.get("language"), 40)
+                                && x.get("shotId").is_none_or(|v| v.as_str().is_some_and(|id| shot_ids.contains(id)))
+                                && x.get("voiceover").is_none_or(|v| v == true)
+                                && x.get("locked").is_none_or(|v| v == true && x.get("id").is_some())
                                 && x.get("delivery").is_none_or(|v| {
                                     v.as_str().is_some_and(|s| s.chars().count() <= 200)
                                 })
@@ -621,7 +687,7 @@ pub fn problem(m: &Value) -> Option<&'static str> {
     (done != deps.len()).then_some("dependency cycle")
 }
 
-fn parse(text: &str) -> Result<Value, String> {
+pub(crate) fn parse(text: &str) -> Result<Value, String> {
     if text.len() > MAX_BYTES {
         return Err("MOVIE_TOO_LARGE".into());
     }

@@ -28,6 +28,8 @@ const openCard = (kind: 'music' | 'film') => fireEvent.click(q(`[data-movie-${ki
 const stateOf = (id: string) => document.querySelector(`[data-movie-scene-card="${id}"] [data-movie-scene-state]`)!.textContent;
 
 beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   localStorage.clear(); localStorage.setItem('deas.locale.v1', 'en'); stored = {}; picks = []; checkReply = []; reviewIssues = [];
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     const a = args as Record<string, any>;
@@ -114,8 +116,6 @@ it('scene inputs come from Generate\'s own media panel and role bar, limited by 
   const previous = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_media_list' ? { path: '/in', parent: '/', entries, truncated: false }
     : command === 'native_media_thumbnail' ? (args as any).path : previous(command, args));
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   render(<I18nProvider><MovieMaker mediaRoots={{ input: '/in', output: '/out' }}/></I18nProvider>);
   fireEvent.click(q('[data-movie-scene-add]'));
   fireEvent.click(inScene('seg-1', '[data-movie-scene-inputs-open]'));
@@ -886,8 +886,6 @@ it('reference mode: the music goes to H3 as each cut shot\'s slice of the track 
 });
 
 it('the low-effort path: throw media in, have pictures described, and the suggested plan places them on the scene cards', async () => {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['x'], { type: 'image/png' }))));
   const entries = [{ name: 'anna.png', path: '/in/anna.png', kind: 'file', media: 'image', symlink: false, size: 1, modified: 2 }];
   const described: Record<string, any>[] = [];
@@ -1898,8 +1896,6 @@ it('Generate Stop after a reconciled intermediate chain shot keeps that clip and
 });
 
 it('media added through the overlay show inside it at once, and media and scenes can be put in another order', async () => {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
   const entries = ['anna.png', 'ben.png'].map((name, k) => ({ name, path: `/in/${name}`, kind: 'file', media: 'image', symlink: false, size: 1, modified: 2 + k }));
   const previous = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, args) => {
@@ -3074,16 +3070,20 @@ it('typing a scene length over another value does not outdate the later scenes w
 });
 
 it('scenes take RefMods and dials of the movie or their own, and hand them to Generate', async () => {
-  let m = addScene(addScene(newMovie('mm-refs', 'Refs'), 5), 5);
+  const m = addScene(addScene(newMovie('mm-refs', 'Refs'), 5), 5);
   localStorage.setItem('deas.pref.wizards.movie.draft', JSON.stringify({ movie: m, dirty: false }));
   const previous = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_h3_refmods' ? [{ name: 'Tria', kinds: ['image'], description: 'a red-haired woman' }] : previous(command, args));
+  let kinds = ['image'];
+  vi.mocked(invoke).mockImplementation(async (command, args) => command === 'native_h3_refmods' ? [{ name: 'Tria', kinds, description: 'a red-haired woman' }] : previous(command, args));
   const sent = vi.fn(), models = [{ category: 'diffusion_models', name: 'h3.safetensors', path: '/m/h3', family: 'minimax-h3' }, ...['dials/h3_aura.safetensors', 'style.safetensors'].map(name => ({ category: 'loras', name, path: `/m/${name}`, family: 'minimax-h3' }))];
   render(<I18nProvider><MovieMaker endpoint="http://b" onPrepare={sent} models={models}/></I18nProvider>);
   fireEvent.click(q('[data-movie-refmods-read]'));
   await waitFor(() => expect(q('[data-movie-refmod-add]')).toBeTruthy());
   fireEvent.change(q('[data-movie-refmod-add]'), { target: { value: 'Tria' } });
   fireEvent.change(q('[data-movie-refmod-strength]'), { target: { value: '0.8' } });
+  kinds = ['image', 'image'];
+  fireEvent.click(q('[data-movie-refmods-read]'));
+  await waitFor(() => expect((q('[data-movie-refmods-read]') as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(q('[data-movie-dials-open]'));
   await waitFor(() => expect((q('[data-dial-add]') as unknown as HTMLSelectElement).options.length).toBe(2)); // the ordinary LoRA is not offered
   expect(q('[data-dial-rack-open]')).toBeNull(); // time curves belong to one scene
@@ -3099,7 +3099,7 @@ it('scenes take RefMods and dials of the movie or their own, and hand them to Ge
   fireEvent.click(q('[data-scene-dials] [data-dial="remove"]'));
   fireEvent.click(q('[data-scene-dials-close]'));
   fireEvent.click(q('[data-movie-shot-prepare]'));
-  expect(sent.mock.calls.at(-1)![0]).toMatchObject({ pipeline: 'ref2v', dials: [], refmods: [{ name: 'Tria', strength: 0.8 }] });
+  expect(sent.mock.calls.at(-1)![0]).toMatchObject({ pipeline: 'ref2v', dials: [], refmods: [{ name: 'Tria', strength: 0.8, kinds: ['image', 'image'] }] });
   fireEvent.click(q('[data-movie-scene-dials-reset]'));
   fireEvent.click(q('[data-movie-shot-prepare]'));
   expect(sent.mock.calls.at(-1)![0].dials).toMatchObject([{ dial: 'dials/h3_aura.safetensors' }]);
@@ -3356,4 +3356,42 @@ it('LoRAs for the whole film reach every scene, and a scene can add its own or c
   await waitFor(() => expect(onPrepare).toHaveBeenCalledTimes(1));
   expect(onPrepare.mock.calls[0][0].loras).toEqual([{ name: loraA.name, strength: 0.7 }, { name: loraB.name, strength: 1 }]);
   expect(onPrepare.mock.calls[0][0].positive).toBe('neon noir. a');
+});
+
+it('creates an isolated film and saves permanent ownership for explicitly selected media', async () => {
+  const paths = ['/fixture/ada.png', '/fixture/ada.wav', '/fixture/lin.png', '/fixture/lin.wav'];
+  Object.defineProperty(window, '__DEAS_ISOLATED_TEST__', { configurable: true, value: {
+    media: paths.map(path => ({ path, media: path.endsWith('.wav') ? 'audio' : 'image' })),
+  } });
+  try {
+    view();
+    await waitFor(() => expect(q('[data-movie-title]')).toBeTruthy());
+    fireEvent.change(q('[data-movie-title]'), { target: { value: 'A new film' } });
+    fireEvent.change(q('[data-movie-story]'), { target: { value: 'Ada and Lin investigate an unusual clue.' } });
+    for (const name of ['Ada', 'Lin']) {
+      fireEvent.change(q('[data-movie-identity-name]'), { target: { value: name } });
+      fireEvent.click(q('[data-movie-identity-add]'));
+    }
+    fireEvent.click(q('[data-movie-media-add]'));
+    for (const path of paths) {
+      fireEvent.click(screen.getByRole('button', { name: path.split('/').at(-1)! }));
+      fireEvent.click(q('[data-video-role="movie"]'));
+    }
+    fireEvent.click(q('dialog.references-overlay header button'));
+    for (const [index, path] of paths.entries()) {
+      fireEvent.click(q(`[data-movie-media-open="${path}"]`));
+      const owner = q('[data-movie-media-owner]') as HTMLSelectElement;
+      fireEvent.change(owner, { target: { value: owner.options[index < 2 ? 1 : 2].value } });
+    }
+    fireEvent.click(q('[data-movie-save]'));
+    await waitFor(() => expect(calls('native_movie_save')).toHaveLength(1));
+    const film = JSON.parse(calls('native_movie_save')[0].manifest as string);
+    expect(film.cast.map(({ name }: { name: string }) => name)).toEqual(['Ada', 'Lin']);
+    expect(film.media.map(({ path, characterId }: { path: string; characterId: string }) => [path, characterId])).toEqual(
+      paths.map((path, index) => [path, film.cast[index < 2 ? 0 : 1].id]),
+    );
+    expect(calls('native_movie_open')).toHaveLength(0);
+  } finally {
+    Reflect.deleteProperty(window, '__DEAS_ISOLATED_TEST__');
+  }
 });

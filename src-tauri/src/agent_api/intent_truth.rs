@@ -1631,6 +1631,92 @@ fn ref2va_m15_stock() -> Value {
 }
 
 #[tokio::test]
+async fn movie_h3_approval_reaches_the_director_prompt_post() {
+    // The frontend regression pins this fixture to the compiler's approved bytes.
+    // Native settings supply the synthetic model envelope for the real queue door.
+    let cases: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/h3_movie_director_cases.json"
+    ))
+    .unwrap();
+    let kit = Kit::new();
+    for case in cases.as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let approved = &case["queue"];
+        let mut body = ref2va_m15_body();
+        for (key, value) in approved.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let intent = fill_intent(&kit, &body).await;
+        assert_eq!(
+            intent["positivePrompt"], approved["positivePrompt"],
+            "{name}: persisted approval"
+        );
+        let post = crate::jobs::tests::capture_h3_prompt_post(intent).await;
+        let director = &post["prompt"]["D"];
+        assert_eq!(director["class_type"], "MiniMaxH3Director", "{name}");
+        let inputs = &director["inputs"];
+        assert_eq!(inputs["mode"], "REF2VA", "{name}");
+        assert_eq!(inputs["builder_state"], "", "{name}");
+        assert_eq!(
+            inputs["frame_rate"].as_f64(),
+            approved["frameRate"].as_f64(),
+            "{name}"
+        );
+        assert_eq!(
+            inputs["duration"].as_f64().unwrap(),
+            approved["frames"].as_f64().unwrap() / approved["frameRate"].as_f64().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            inputs["prompt"].as_str().unwrap().as_bytes(),
+            approved["positivePrompt"].as_str().unwrap().as_bytes(),
+            "{name}: approved Director prompt UTF-8 bytes"
+        );
+        let timeline: Value =
+            serde_json::from_str(inputs["timeline_data"].as_str().unwrap()).unwrap();
+        assert_eq!(timeline["prompt_blocks"], json!([]), "{name}");
+        let mut expected = Vec::new();
+        for (array, kind) in [("images", "image"), ("videos", "video"), ("audio", "audio")] {
+            for (slot, entry) in approved[array].as_array().unwrap().iter().enumerate() {
+                let order = expected.len();
+                let file = entry
+                    .as_str()
+                    .unwrap_or_else(|| entry["file"].as_str().unwrap());
+                let mut row = json!({
+                    "id": format!("m{order}"), "type": kind, "slot": slot, "order": order,
+                    "enabled": true, "value": file
+                });
+                if kind != "image" {
+                    row["trim_start"] = json!(entry["trimStart"].as_f64().unwrap());
+                    row["trim_end"] = json!(entry["trimEnd"].as_f64().unwrap());
+                }
+                expected.push(row);
+            }
+        }
+        assert_eq!(timeline["items"], json!(expected), "{name}: media lanes");
+        let refmods = approved["refmods"].as_array().map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    let mut active = row.clone();
+                    active["enabled"] = json!(true);
+                    active
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            timeline.get("refmods").cloned(),
+            refmods.map(|rows| json!(rows)),
+            "{name}: RefMod identity order and omission when unused"
+        );
+        // Captured evidence contains only synthetic data and the Director request fields.
+        println!(
+            "MOVIE_H3_DIRECTOR_CAPTURE {}",
+            json!({"case": name, "director": director})
+        );
+    }
+}
+
+#[tokio::test]
 async fn ref2va_refmods_bag_lands_the_stock_director_refmods_leg() {
     let kit = Kit::new();
     // The stock-side ground truth is the stock suite's own RefMod rows:

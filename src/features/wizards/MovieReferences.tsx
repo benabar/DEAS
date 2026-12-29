@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nProvider';
 import type { RefModEntry } from '../../lib/jobs';
 import { MOVIE_LIMITS, type SceneRefMod } from '../../lib/movieManifest';
@@ -7,19 +7,31 @@ export interface MovieRefModsProps { value: readonly SceneRefMod[]; onChange: (l
 /** RefMods every MiniMax H3 scene of the movie gets: the same row (strength, what it is) Generate's References holds. */
 export function MovieRefMods({ value, onChange, library }: MovieRefModsProps) {
   const { t } = useI18n();
-  const [entries, setEntries] = useState<RefModEntry[] | null>(null), [error, setError] = useState('');
-  const read = () => { setError(''); library?.().then(list => {
-    setEntries(list);
-    if (value.some(r => !r.kinds)) onChange(value.map(r => { const kinds = r.kinds ?? list.find(e => e.name === r.name)?.kinds; return kinds ? { ...r, kinds } : r; }));
-  }, e => setError(String(e instanceof Error ? e.message : e))); };
+  const [entries, setEntries] = useState<RefModEntry[] | null>(null), [error, setError] = useState(''), [reading, setReading] = useState(false);
+  const latest = useRef(value);
+  latest.current = value;
+  const read = async () => {
+    if (!library || reading) return;
+    setError(''); setReading(true);
+    try {
+      const list = await library();
+      setEntries(list);
+      const refreshed = latest.current.map(row => {
+        const kinds = list.find(entry => entry.name === row.name)?.kinds;
+        return { ...row, ...(kinds?.length ? { kinds } : { kinds: undefined }) };
+      });
+      if (refreshed.some((row, i) => JSON.stringify(row.kinds) !== JSON.stringify(latest.current[i].kinds))) onChange(refreshed);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setReading(false); }
+  };
   const row = (n: number, patch: Partial<SceneRefMod>) => onChange(value.map((r, k) => k === n ? { ...r, ...patch } : r));
   const free = (entries ?? []).filter(e => !value.some(r => r.name === e.name));
   return <div data-movie-refmods>
     <strong className="movie-subtitle">{t('studio.run.video.refmods')} · {`${value.length}/${MOVIE_LIMITS.refmods}`}</strong>
     <p className="forge-note">{t('wizards.movie.refmods.hint')}</p>
     <div className="wizards-row movie-button-group">
-      {entries === null ? <button type="button" className="forge-ghost" data-movie-refmods-read disabled={!library} onClick={read}>{t('studio.run.video.refmodsRead')}</button>
-        : !entries.length ? <span className="forge-note" data-movie-refmods-none>{t('studio.run.video.refmodsNone')}</span>
+      <button type="button" className="forge-ghost" data-movie-refmods-read disabled={!library || reading} onClick={() => void read()}>{t('studio.run.video.refmodsRead')}</button>
+      {entries === null ? null : !entries.length ? <span className="forge-note" data-movie-refmods-none>{t('studio.run.video.refmodsNone')}</span>
         : <select data-movie-refmod-add aria-label={t('studio.run.video.refmodAdd')} value="" disabled={!free.length || value.length >= MOVIE_LIMITS.refmods}
           onChange={e => { const x = free.find(y => y.name === e.target.value); if (x) onChange([...value, { name: x.name, strength: 1, description: (x.description ?? '').slice(0, MOVIE_LIMITS.refmodText), kinds: x.kinds }]); }}>
           <option value="">{t('studio.run.video.refmodAdd')}</option>{free.map(e => <option key={e.name} value={e.name}>{e.name} ({e.kinds.join(' + ')})</option>)}</select>}

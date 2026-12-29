@@ -1,3 +1,4 @@
+import { boundReady } from './movieSegments';
 import { songMode, type MovieManifest } from './movieManifest';
 import { parseTimed, plainLines } from './movieSong';
 import type { MovieStep } from './movieRun';
@@ -70,7 +71,7 @@ export function guideStage(m: MovieManifest, s: { making: boolean; planning: boo
   return !scenes.length ? 'idea' : scenes.some(g => g.state !== 'planned') ? 'scenes' : 'plan';
 }
 
-export const planReady = (m: MovieManifest): boolean => { const s = scenesOf(m); return !!s.length && s.every(g => !!g.text.trim() || g.state === 'done'); };
+export const planReady = (m: MovieManifest): boolean => { const s = scenesOf(m); return !!s.length && s.every(g => g.state === 'done' || (!!g.text.trim() && boundReady(m, g))); };
 /** A finished plan may be used without asking only when there is nothing of the user's it could replace. */
 export const mayApply = (m: MovieManifest): boolean => scenesOf(m).every(g => !g.text.trim() && g.state !== 'done');
 
@@ -92,6 +93,7 @@ export function nextGuideAction(m: MovieManifest, run: GuideRun, s: GuideState):
     if (run.goal === 'plan') return 'ready';
     return s.step.kind === 'blocked' && s.step.why === 'failed' && s.step.id && !run.done.film ? once('retry') : once('film');
   }
+  if (run.done.apply && scenesOf(m).some(scene => !boundReady(m, scene))) return 'stuck';
   if (s.kind === 'song' && !songMode(m)) return once('song');
   if (s.describe && !run.done.describe) return 'describe';
   return once('plan');

@@ -28,6 +28,9 @@ import type { ChatRenderOutcome, ChatRenderRequest, ChatStudio } from './lib/cha
 import type { ForgeCanvasContext, ForgeSendCanvas } from './lib/forgeCanvas';
 import { oneOf, usePref } from './lib/preferences';
 import { toggleFullscreen } from './lib/window';
+import { isolatedTest } from './lib/isolatedTest';
+import { checkRecipePrerequisites } from './lib/recipePrerequisites';
+import type { LocalModel } from './lib/models';
 import {type Experience,type BeginnerPage} from './features/beginner/Experience';
 const studioTabs=['generate','forge','chat','analysis','wizards','tve','monitor','map'] as const;
 const presentation: Record<string,{column:number;order:number}>={engine:{column:0,order:0},director:{column:1,order:0},plugins:{column:1,order:1},forge:{column:2,order:0},refmods:{column:2,order:1},continuity:{column:2,order:2},output:{column:2,order:3}};
@@ -49,11 +52,27 @@ function readDraft():DirectorDraft {
 }
 export default function App(){
  const {t}=useI18n();
+ const isolated=isolatedTest();
+ const [testModels,setTestModels]=useState<LocalModel[]>([]);
+ const [testIssue,setTestIssue]=useState('');
+ useEffect(()=>{
+  if(!isolated?.endpoint||!isolated.model)return;
+  let active=true;
+  const name=isolated.model;
+  void checkRecipePrerequisites(isolated.endpoint).then(({allowlist})=>{
+   if(!active)return;
+   const category=allowlist.diffusionModels?.includes(name)||allowlist.ggufDiffusionModels?.includes(name)?'diffusion_models'
+    :allowlist.checkpoints.includes(name)?'checkpoints':undefined;
+   if(!category){setTestIssue('app.isolated.missingModel');return;}
+   setTestModels([{category,name,path:name,size:0,info:null,family:'minimax-h3'}]);
+  },error=>{if(active)setTestIssue(String(error));});
+  return()=>{active=false;};
+ },[isolated]);
  const [experience,setExperience]=usePref<Experience>('interface.experience','unset',oneOf('unset','beginner','advanced'));
  const [beginnerPage,setBeginnerPage]=useState<BeginnerPage>('generate');
  const beginner=experience==='beginner';
  const [active,setActive]=useState<string|null>(null);
- const [endpoint,setEndpoint]=useState('http://127.0.0.1:7801');
+ const [endpoint,setEndpoint]=useState(isolated ? isolated.endpoint ?? '' : 'http://127.0.0.1:7801');
  const [ownedEndpoint,setOwnedEndpoint]=useState<string|null>(null);
  const [snapshot,setSnapshot]=useState<BackendSnapshot|null>(null);
  const [inspecting,setInspecting]=useState(false);
@@ -70,12 +89,13 @@ export default function App(){
  function updateDraft(patch:Partial<DirectorDraft>){setDraft(d=>({...d,...patch}));setDraftStatus('studio.draft.unsaved');}
  function saveDraft(){try{localStorage.setItem(draftKey,JSON.stringify(draft));setDraftStatus('studio.draft.saved');}catch{setDraftStatus('studio.draft.saveError');}}
  function closePanel(){document.querySelector<HTMLButtonElement>(`[data-node="${active}"] button`)?.focus();setActive(null);}
- const [tab,setTab]=usePref('studio.tab','generate',oneOf(...studioTabs));
- const [studioActive,setStudioActive]=useState(false);
+ const [tab,setTab]=usePref('studio.tab',isolated?'wizards':'generate',oneOf(...studioTabs));
+ const [studioActive,setStudioActive]=useState(!!isolated);
  // ComfyUI's own input/output live beside the managed checkout unless Settings redirected them.
  const [environment,setEnvironment]=useState<{root:string;folders:Folders}|null>(null);
  const roots=environment?{input:environment.folders.input??`${environment.root}/ComfyUI/input`,output:environment.folders.output??`${environment.root}/ComfyUI/output`,models:environment.folders.models??`${environment.root}/ComfyUI/models`,extraModels:environment.folders.extraModels??[]}:undefined;
  // The saved model index opens at once; files changed while DEAS was closed are picked up behind it.
+ const movieRoot=isolated?.root??environment?.root;
  const modelRoots=roots?JSON.stringify([roots.models,...roots.extraModels]):'';
  useEffect(()=>{if(!modelRoots||!isTauri())return;const [models,...extra]=JSON.parse(modelRoots) as string[];refreshModelIndexAtStart(models,extra);return watchOfflineModels(models,extra);},[modelRoots]);
  // Prompt Forge mounts on first visit (it reads the backend's model list) and then keeps its draft.
@@ -119,7 +139,7 @@ export default function App(){
  const changeExperience=useCallback((next:Experience)=>{if(!chainRunning||experience==='unset')setExperience(next);},[chainRunning,experience,setExperience]);
  // Generate's current draft, the Grid wizard's starting point.
  const [gridBase,setGridBase]=useState<GridBase>();
- const prepareWizard=useCallback((handoff:Omit<WizardHandoff,'n'>)=>setWizardHandoff(previous=>({...handoff,n:(previous?.n??0)+1})),[]);
+ const prepareWizard=useCallback((handoff:Omit<WizardHandoff,'n'>)=>setWizardHandoff(previous=>({...handoff,...(isolated?{run:false}:{}),n:(previous?.n??0)+1})),[isolated]);
  // A run hand-over stays on the wizard tab: Generate reports its progress and result back here instead of switching.
  const wizardApplied=useCallback((n:number,error?:string,run?:WizardRun)=>{setWizardOutcome({n,...(error?{error}:{}),...(run?{run}:{})});if(!error&&!run)openGenerate();},[openGenerate]);
  const monitorOpened=useRef(false);if(tab==='monitor')monitorOpened.current=true;
@@ -167,14 +187,12 @@ export default function App(){
  const nodes:NeuralNode[]=builtinPlugins.filter(p=>!includedIds.has(p.id)&&p.kind!=='plugin').map((p,index)=>({id:p.id,label:t(p.nameKey!),description:t(`studio.hint.${p.id}`),included:(p.includes??[]).map(id=>({id,label:t(builtinPlugins.find(part=>part.id===id)!.nameKey!)})),parentId:p.parentId,...(presentation[p.id]??{column:2,order:index}),status:t(p.id==='engine'?inspecting?'studio.status.inspecting':snapshot?'studio.status.snapshot':inspectionError?'studio.status.error':'studio.status.notInspected':p.id==='director'?'studio.status.draft':p.id==='plugins'?'studio.status.registry':'studio.status.planned')}));
  const edges:NeuralEdge[]=builtinPlugins.flatMap(p=>active===p.id?(p.suggests??[]).map(id=>({id:`suggested:${p.id}:${id}`,fromId:p.id,toId:id,kind:'suggested' as const})):[]);
  const selected=builtinPlugins.find(p=>p.id===active);
- return <div className="studio-shell" ref={shellRef}>
-  <main id="workspace">
-   <AiOSetup experience={experience} onExperience={changeExperience} experienceLocked={chainRunning} beginnerPage={beginnerPage} onBeginnerPage={setBeginnerPage} studioTab={tab} onStudioTab={setTab} onStudioActiveChange={setStudioActive} onConnectExisting={connectExisting} onEnvironment={setEnvironment} studio={<div id="studio-workspace" className="studio-workspace">
+ const studio=<div id="studio-workspace" className="studio-workspace">
     <div className="studio-columns">
     <div className="studio-main">
-    <div className="studio-generate-host" hidden={tab==='forge'||tab==='chat'||tab==='analysis'||wizardsVisible||tab==='tve'||tab==='monitor'}><Workbench beginner={beginner} beginnerPage={beginnerPage} onBeginnerPage={setBeginnerPage} planVisible={tab==='map'} endpoint={endpoint} ownedBackend={endpoint===ownedEndpoint} roots={roots} root={environment?.root} incoming={sent} onCanvasContext={setForgeCanvasContext} onOpenVideoPost={()=>setTab('tve')} forgeHost={forgeHost} forgeActive={studioActive&&tab==='forge'} onOpenPromptForge={()=>setTab('forge')} onH3ForgeAvailable={setH3ForgeAvailable} chatRender={chatRender} onChatRender={chatRendered} onChatStudio={setChatStudio} onAnalyze={analyze} onFrameActions={fn=>{frameActions.current=fn;}} wizard={wizardHandoff} onWizardApplied={wizardApplied} onSamAvailability={setWizardSam} onWizardBusy={setWizardBusy} onGridBase={setGridBase}/></div>
+    <div className="studio-generate-host" hidden={tab==='forge'||tab==='chat'||tab==='analysis'||wizardsVisible||tab==='tve'||tab==='monitor'}><Workbench beginner={beginner} beginnerPage={beginnerPage} onBeginnerPage={setBeginnerPage} planVisible={tab==='map'} endpoint={endpoint} ownedBackend={endpoint===ownedEndpoint} roots={roots} root={movieRoot} isolatedModels={isolated?testModels:undefined} incoming={sent} onCanvasContext={setForgeCanvasContext} onOpenVideoPost={()=>setTab('tve')} forgeHost={forgeHost} forgeActive={studioActive&&tab==='forge'} onOpenPromptForge={()=>setTab('forge')} onH3ForgeAvailable={setH3ForgeAvailable} chatRender={chatRender} onChatRender={chatRendered} onChatStudio={setChatStudio} onAnalyze={analyze} onFrameActions={fn=>{frameActions.current=fn;}} wizard={wizardHandoff} onWizardApplied={wizardApplied} onSamAvailability={setWizardSam} onWizardBusy={setWizardBusy} onGridBase={setGridBase}/></div>
     {analysisOpened.current&&<div className="studio-generate-host" hidden={tab!=='analysis'}><Analysis active={studioActive&&tab==='analysis'} endpoint={endpoint} frameActions={item=>frameActions.current?.(item)??[]} roots={roots} root={environment?.root} incoming={toAnalyze} onSend={sendToGenerate}/></div>}
-    {wizardsOpened.current&&<div className="studio-generate-host" hidden={!wizardsVisible}><DarkWizards active={studioActive&&wizardsVisible} roots={roots} root={environment?.root} onPrepare={prepareWizard} outcome={wizardOutcome} onOpenGenerate={openGenerate} handoff={wizardHandoff?.n} sam={wizardSam} busy={wizardBusy} onMovieRunning={setMovieRunning} endpoint={endpoint} gridBase={gridBase}/></div>}
+    {wizardsOpened.current&&<div className="studio-generate-host" hidden={!wizardsVisible}><DarkWizards active={studioActive&&wizardsVisible} roots={roots} root={movieRoot} isolatedModels={isolated?testModels:undefined} onPrepare={prepareWizard} outcome={wizardOutcome} onOpenGenerate={openGenerate} handoff={wizardHandoff?.n} sam={wizardSam} busy={wizardBusy} onMovieRunning={setMovieRunning} endpoint={endpoint} gridBase={gridBase}/></div>}
     {tveOpened.current&&<div className="studio-generate-host" hidden={tab!=='tve'}><TrueVideoEnhancer endpoint={endpoint} roots={roots} incoming={toTve} incomingFinish={toFinish}/></div>}
     {monitorOpened.current&&<div className="studio-generate-host" hidden={tab!=='monitor'}><Monitoring active={studioActive&&tab==='monitor'} root={environment?.root}/></div>}
     {forgeOpened.current&&<div className="studio-generate-host" hidden={tab!=='forge'}>{canvasSendError&&<p className="error-message" role="alert">{t(canvasSendError)}</p>}<div ref={setForgeHost} hidden={!h3ForgeAvailable}/><div hidden={h3ForgeAvailable}><PromptForge active={studioActive&&tab==='forge'&&!h3ForgeAvailable} endpoint={endpoint} root={environment?.root} inputDir={roots?.input} outputDir={roots?.output} onSend={sendToGenerate} canvasContext={forgeCanvasContext}/></div></div>}
@@ -198,9 +216,24 @@ export default function App(){
     <aside className="studio-note"><span className="note-index">{t('studio.firstConnection')}</span><p>{t('studio.firstHelp')}</p><span className="note-end" aria-hidden="true">↖</span></aside>
     </details>}
     </div></div>
-   </div>}/>
+   </div>;
+ return <div className="studio-shell" ref={shellRef}>
+  <main id="workspace">
+   {isolated ? <div className="aio-decision-area is-single" style={{flex:1,minHeight:0,gridTemplateRows:'auto minmax(0, 1fr)',gap:'.5rem'}}>
+    <section className="aio-detail" data-isolated-test>
+     <strong>{t('app.isolated.title')}</strong>
+     <p><code>{isolated.root}</code></p>
+     <details><summary>{t('app.isolated.webview')}</summary><code>{isolated.webview}</code></details>
+     <p>{isolated.endpoint ?? t('app.isolated.endpointMissing')} · {isolated.liveAuthoring ? t('app.isolated.liveAuthoring') : isolated.replay ? t('app.isolated.replay') : t('app.isolated.forgeBlocked')}</p>
+     {isolated.imported && <p>{t('app.isolated.copy')} <code>{isolated.imported}</code></p>}
+     {testIssue && <p role="alert">{t(testIssue)}</p>}
+     {(!isolated.endpoint || !isolated.model) && <p>{t('app.isolated.launch')}</p>}
+     <button type="button" onClick={()=>setTab('wizards')}>{t('wizards.movie.name')}</button>
+     <button type="button" onClick={()=>setTab('generate')}>{t('app.isolated.studio')}</button>
+    </section>
+    {studio}
+   </div> : <AiOSetup experience={experience} onExperience={changeExperience} experienceLocked={chainRunning} beginnerPage={beginnerPage} onBeginnerPage={setBeginnerPage} studioTab={tab} onStudioTab={setTab} onStudioActiveChange={setStudioActive} onConnectExisting={connectExisting} onEnvironment={setEnvironment} studio={studio}/>}
   </main>
-  <FindBar/>
-  <VideoTools/>
+  {!isolated&&<><FindBar/><VideoTools/></>}
  </div>;
 }

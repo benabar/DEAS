@@ -1,3 +1,4 @@
+import type { MovieDirectorTake } from './movieDirector.ts';
 import data from '../wizards/builtin.json' with { type: 'json' };
 import families from '../families/builtin.json' with { type: 'json' };
 import { canvasSize, validCanvas, type Size } from './resolution.ts';
@@ -102,6 +103,7 @@ export interface WizardHandoff {
   labels?: (string | undefined)[]; notes?: (string | undefined)[];
   /** Movie Maker chain: the chain's own in-memory continuity plan (steps = shots, in order) and the shot ids, step for step. Generate holds it apart from the user's saved plan. */
   continuity?: { plan: ContinuityPlan; shotIds: string[] };
+  directorTakes?: (MovieDirectorTake | null)[];
   /** Movie Maker music bed (`pipeline: 't2m'`): the style/tags, lyrics (empty = instrumental) and length of the track Generate should make. */
   music?: { style: string; lyrics: string; seconds: number; /** ACE-Step 1.5 only. */ bpm?: number; language?: string };
   /** Movie Maker scene: its first/last frame (I2VA/FL2VA), as the scene editor assigned them. */

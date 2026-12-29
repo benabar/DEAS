@@ -1,0 +1,408 @@
+[
+  {
+    "name": "cafe",
+    "scene": "cafe-meeting",
+    "references": [
+      {
+        "label": "<Picture 1>",
+        "owner": "mara",
+        "asset": "mara-photo",
+        "file": "deas-inputs/mara.jpg"
+      },
+      {
+        "label": "<Picture 2>",
+        "owner": "theo",
+        "asset": "theo-photo",
+        "file": "deas-inputs/theo.jpg"
+      },
+      {
+        "label": "<Picture 3>",
+        "owner": "ines",
+        "asset": "ines-photo",
+        "file": "deas-inputs/ines.jpg"
+      },
+      {
+        "label": "<Picture 4>",
+        "owner": "cafe",
+        "asset": "cafe-photo",
+        "file": "deas-inputs/cafe.jpg"
+      },
+      {
+        "label": "<Video 1>",
+        "owner": "cafe",
+        "asset": "cafe-motion",
+        "file": "deas-inputs/cafe-motion.mp4",
+        "trimStart": 1.25,
+        "trimEnd": 6.5
+      },
+      {
+        "label": "<Audio 1>",
+        "owner": "mara",
+        "asset": "mara-voice",
+        "file": "deas-inputs/mara.wav",
+        "trimStart": 1,
+        "trimEnd": 5
+      },
+      {
+        "label": "<Audio 2>",
+        "owner": "theo",
+        "asset": "theo-voice",
+        "file": "deas-inputs/theo.wav",
+        "trimStart": 0,
+        "trimEnd": 4
+      },
+      {
+        "label": "<Audio 3>",
+        "owner": "ines",
+        "asset": "ines-voice",
+        "file": "deas-inputs/ines.wav",
+        "trimStart": 0,
+        "trimEnd": 3
+      },
+      {
+        "label": "<RefMod 1>",
+        "owner": "mara",
+        "asset": "mara-mod",
+        "file": "fixture-mara"
+      },
+      {
+        "label": "<RefMod 2>",
+        "owner": "theo",
+        "asset": "theo-mod",
+        "file": "fixture-theo"
+      }
+    ],
+    "queue": {
+      "family": "minimax-h3",
+      "mode": "ref2va",
+      "frameRate": 24,
+      "frames": 192,
+      "positivePrompt": "subject_definitions:\n<Subject 1> is Mara, a woman with a dark blunt bob. Visual identity from <Picture 1> and <RefMod 1>.\n<Subject 2> is Théo, a man with short curls and round glasses. Visual identity from <Picture 2> and <RefMod 2>.\n<Subject 3> is Inès, a waitress with a long braid. Visual identity from <Picture 3>.\n<Subject 4> is the station café. Appearance from <Picture 4>.\n<Audio 1> lends its timbre to <Subject 1> (S2).\n<Audio 2> lends its timbre to <Subject 2> (S1).\n<Audio 3> lends its timbre to <Subject 3> (S3).\n<Video 1> shows motion in <Subject 4>.\n\nsummary:\n[reference generation + audio reference] Mara finds a ticket as Théo goes to leave at <Subject 4>.\n\nretention_analysis:\n<Subject 1>: partially_preserved - retain the identity or setting from <Picture 1> and <RefMod 1>.\n<Subject 2>: partially_preserved - retain the identity or setting from <Picture 2> and <RefMod 2>.\n<Subject 3>: partially_preserved - retain the identity or setting from <Picture 3>.\n<Subject 4>: partially_preserved - retain the identity or setting from <Picture 4>.\n<Audio 1>: reference - borrow the voice timbre and follow the scripted words.\n<Audio 2>: reference - borrow the voice timbre and follow the scripted words.\n<Audio 3>: reference - borrow the voice timbre and follow the scripted words.\n<Video 1>: weak_reference - borrow the background movement.\n\ndetailed_description:\nLive-action drama in soft window light. Mara finds a ticket as Théo goes to leave at <Subject 4>.\n\n[Shot 1] The camera pushes slowly toward the table. Théo takes his coat. <Subject 1> wears a navy raincoat, looks thoughtful, and stands at the window. <Subject 2> wears a grey blazer, looks tense, and stands beside the table. <Subject 2> (S1) says in a bright, clipped voice: <d>[French] Le train part sans nous.</d> <Subject 1> (S2) says in a soft, low voice: <d>[French] Attends, regarde ce billet.</d>\n\n[Shot 2] At 00:04.500, the camera cuts. The camera holds on the aisle. Inès sets down the cups. <Subject 3> wears a white shirt and black apron, looks alert, and stands by the aisle. <Subject 1> wears a navy raincoat, looks thoughtful, and stands at the window. <Subject 3> (S3) says in a clear, measured voice: <d>[French] Le quai a changé.</d>\n\noverall_soundscape:\nCups clink and rain taps the windows.\n\nnon_diegetic_music:\nN/A",
+      "images": [
+        "deas-inputs/mara.jpg",
+        "deas-inputs/theo.jpg",
+        "deas-inputs/ines.jpg",
+        "deas-inputs/cafe.jpg"
+      ],
+      "audio": [
+        {
+          "file": "deas-inputs/mara.wav",
+          "trimStart": 1,
+          "trimEnd": 5
+        },
+        {
+          "file": "deas-inputs/theo.wav",
+          "trimStart": 0,
+          "trimEnd": 4
+        },
+        {
+          "file": "deas-inputs/ines.wav",
+          "trimStart": 0,
+          "trimEnd": 3
+        }
+      ],
+      "videos": [
+        {
+          "file": "deas-inputs/cafe-motion.mp4",
+          "trimStart": 1.25,
+          "trimEnd": 6.5
+        }
+      ],
+      "refmods": [
+        {
+          "slot": 1,
+          "name": "fixture-mara",
+          "strength": 0.8,
+          "description": "mara visual identity"
+        },
+        {
+          "slot": 2,
+          "name": "fixture-theo",
+          "strength": 0.8,
+          "description": "theo visual identity"
+        }
+      ]
+    }
+  },
+  {
+    "name": "speech-reordered",
+    "scene": "cafe-meeting",
+    "references": [
+      {
+        "label": "<Picture 1>",
+        "owner": "mara",
+        "asset": "mara-photo",
+        "file": "deas-inputs/mara.jpg"
+      },
+      {
+        "label": "<Picture 2>",
+        "owner": "theo",
+        "asset": "theo-photo",
+        "file": "deas-inputs/theo.jpg"
+      },
+      {
+        "label": "<Picture 3>",
+        "owner": "ines",
+        "asset": "ines-photo",
+        "file": "deas-inputs/ines.jpg"
+      },
+      {
+        "label": "<Picture 4>",
+        "owner": "cafe",
+        "asset": "cafe-photo",
+        "file": "deas-inputs/cafe.jpg"
+      },
+      {
+        "label": "<Video 1>",
+        "owner": "cafe",
+        "asset": "cafe-motion",
+        "file": "deas-inputs/cafe-motion.mp4",
+        "trimStart": 1.25,
+        "trimEnd": 6.5
+      },
+      {
+        "label": "<Audio 1>",
+        "owner": "mara",
+        "asset": "mara-voice",
+        "file": "deas-inputs/mara.wav",
+        "trimStart": 1,
+        "trimEnd": 5
+      },
+      {
+        "label": "<Audio 2>",
+        "owner": "theo",
+        "asset": "theo-voice",
+        "file": "deas-inputs/theo.wav",
+        "trimStart": 0,
+        "trimEnd": 4
+      },
+      {
+        "label": "<Audio 3>",
+        "owner": "ines",
+        "asset": "ines-voice",
+        "file": "deas-inputs/ines.wav",
+        "trimStart": 0,
+        "trimEnd": 3
+      },
+      {
+        "label": "<RefMod 1>",
+        "owner": "mara",
+        "asset": "mara-mod",
+        "file": "fixture-mara"
+      },
+      {
+        "label": "<RefMod 2>",
+        "owner": "theo",
+        "asset": "theo-mod",
+        "file": "fixture-theo"
+      }
+    ],
+    "queue": {
+      "family": "minimax-h3",
+      "mode": "ref2va",
+      "frameRate": 24,
+      "frames": 192,
+      "positivePrompt": "subject_definitions:\n<Subject 1> is Mara, a woman with a dark blunt bob. Visual identity from <Picture 1> and <RefMod 1>.\n<Subject 2> is Théo, a man with short curls and round glasses. Visual identity from <Picture 2> and <RefMod 2>.\n<Subject 3> is Inès, a waitress with a long braid. Visual identity from <Picture 3>.\n<Subject 4> is the station café. Appearance from <Picture 4>.\n<Audio 1> lends its timbre to <Subject 1> (S1).\n<Audio 2> lends its timbre to <Subject 2> (S2).\n<Audio 3> lends its timbre to <Subject 3> (S3).\n<Video 1> shows motion in <Subject 4>.\n\nsummary:\n[reference generation + audio reference] Mara finds a ticket as Théo goes to leave at <Subject 4>.\n\nretention_analysis:\n<Subject 1>: partially_preserved - retain the identity or setting from <Picture 1> and <RefMod 1>.\n<Subject 2>: partially_preserved - retain the identity or setting from <Picture 2> and <RefMod 2>.\n<Subject 3>: partially_preserved - retain the identity or setting from <Picture 3>.\n<Subject 4>: partially_preserved - retain the identity or setting from <Picture 4>.\n<Audio 1>: reference - borrow the voice timbre and follow the scripted words.\n<Audio 2>: reference - borrow the voice timbre and follow the scripted words.\n<Audio 3>: reference - borrow the voice timbre and follow the scripted words.\n<Video 1>: weak_reference - borrow the background movement.\n\ndetailed_description:\nLive-action drama in soft window light. Mara finds a ticket as Théo goes to leave at <Subject 4>.\n\n[Shot 1] The camera pushes slowly toward the table. Théo takes his coat. <Subject 1> wears a navy raincoat, looks thoughtful, and stands at the window. <Subject 2> wears a grey blazer, looks tense, and stands beside the table. <Subject 1> (S1) says in a soft, low voice: <d>[French] Attends, regarde ce billet.</d> <Subject 2> (S2) says in a bright, clipped voice: <d>[French] Le train part sans nous.</d>\n\n[Shot 2] At 00:04.500, the camera cuts. The camera holds on the aisle. Inès sets down the cups. <Subject 3> wears a white shirt and black apron, looks alert, and stands by the aisle. <Subject 1> wears a navy raincoat, looks thoughtful, and stands at the window. <Subject 3> (S3) says in a clear, measured voice: <d>[French] Le quai a changé.</d>\n\noverall_soundscape:\nCups clink and rain taps the windows.\n\nnon_diegetic_music:\nN/A",
+      "images": [
+        "deas-inputs/mara.jpg",
+        "deas-inputs/theo.jpg",
+        "deas-inputs/ines.jpg",
+        "deas-inputs/cafe.jpg"
+      ],
+      "audio": [
+        {
+          "file": "deas-inputs/mara.wav",
+          "trimStart": 1,
+          "trimEnd": 5
+        },
+        {
+          "file": "deas-inputs/theo.wav",
+          "trimStart": 0,
+          "trimEnd": 4
+        },
+        {
+          "file": "deas-inputs/ines.wav",
+          "trimStart": 0,
+          "trimEnd": 3
+        }
+      ],
+      "videos": [
+        {
+          "file": "deas-inputs/cafe-motion.mp4",
+          "trimStart": 1.25,
+          "trimEnd": 6.5
+        }
+      ],
+      "refmods": [
+        {
+          "slot": 1,
+          "name": "fixture-mara",
+          "strength": 0.8,
+          "description": "mara visual identity"
+        },
+        {
+          "slot": 2,
+          "name": "fixture-theo",
+          "strength": 0.8,
+          "description": "theo visual identity"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cast-and-speech-reordered",
+    "scene": "cafe-meeting",
+    "references": [
+      {
+        "label": "<Picture 1>",
+        "owner": "ines",
+        "asset": "ines-photo",
+        "file": "deas-inputs/ines.jpg"
+      },
+      {
+        "label": "<Picture 2>",
+        "owner": "theo",
+        "asset": "theo-photo",
+        "file": "deas-inputs/theo.jpg"
+      },
+      {
+        "label": "<Picture 3>",
+        "owner": "mara",
+        "asset": "mara-photo",
+        "file": "deas-inputs/mara.jpg"
+      },
+      {
+        "label": "<Picture 4>",
+        "owner": "cafe",
+        "asset": "cafe-photo",
+        "file": "deas-inputs/cafe.jpg"
+      },
+      {
+        "label": "<Video 1>",
+        "owner": "cafe",
+        "asset": "cafe-motion",
+        "file": "deas-inputs/cafe-motion.mp4",
+        "trimStart": 1.25,
+        "trimEnd": 6.5
+      },
+      {
+        "label": "<Audio 1>",
+        "owner": "ines",
+        "asset": "ines-voice",
+        "file": "deas-inputs/ines.wav",
+        "trimStart": 0,
+        "trimEnd": 3
+      },
+      {
+        "label": "<Audio 2>",
+        "owner": "theo",
+        "asset": "theo-voice",
+        "file": "deas-inputs/theo.wav",
+        "trimStart": 0,
+        "trimEnd": 4
+      },
+      {
+        "label": "<Audio 3>",
+        "owner": "mara",
+        "asset": "mara-voice",
+        "file": "deas-inputs/mara.wav",
+        "trimStart": 1,
+        "trimEnd": 5
+      },
+      {
+        "label": "<RefMod 1>",
+        "owner": "theo",
+        "asset": "theo-mod",
+        "file": "fixture-theo"
+      },
+      {
+        "label": "<RefMod 2>",
+        "owner": "mara",
+        "asset": "mara-mod",
+        "file": "fixture-mara"
+      }
+    ],
+    "queue": {
+      "family": "minimax-h3",
+      "mode": "ref2va",
+      "frameRate": 24,
+      "frames": 192,
+      "positivePrompt": "subject_definitions:\n<Subject 1> is Inès, a waitress with a long braid. Visual identity from <Picture 1>.\n<Subject 2> is Théo, a man with short curls and round glasses. Visual identity from <Picture 2> and <RefMod 1>.\n<Subject 3> is Mara, a woman with a dark blunt bob. Visual identity from <Picture 3> and <RefMod 2>.\n<Subject 4> is the station café. Appearance from <Picture 4>.\n<Audio 1> lends its timbre to <Subject 1> (S3).\n<Audio 2> lends its timbre to <Subject 2> (S2).\n<Audio 3> lends its timbre to <Subject 3> (S1).\n<Video 1> shows motion in <Subject 4>.\n\nsummary:\n[reference generation + audio reference] Mara finds a ticket as Théo goes to leave at <Subject 4>.\n\nretention_analysis:\n<Subject 1>: partially_preserved - retain the identity or setting from <Picture 1>.\n<Subject 2>: partially_preserved - retain the identity or setting from <Picture 2> and <RefMod 1>.\n<Subject 3>: partially_preserved - retain the identity or setting from <Picture 3> and <RefMod 2>.\n<Subject 4>: partially_preserved - retain the identity or setting from <Picture 4>.\n<Audio 1>: reference - borrow the voice timbre and follow the scripted words.\n<Audio 2>: reference - borrow the voice timbre and follow the scripted words.\n<Audio 3>: reference - borrow the voice timbre and follow the scripted words.\n<Video 1>: weak_reference - borrow the background movement.\n\ndetailed_description:\nLive-action drama in soft window light. Mara finds a ticket as Théo goes to leave at <Subject 4>.\n\n[Shot 1] The camera pushes slowly toward the table. Théo takes his coat. <Subject 3> wears a navy raincoat, looks thoughtful, and stands at the window. <Subject 2> wears a grey blazer, looks tense, and stands beside the table. <Subject 3> (S1) says in a soft, low voice: <d>[French] Attends, regarde ce billet.</d> <Subject 2> (S2) says in a bright, clipped voice: <d>[French] Le train part sans nous.</d>\n\n[Shot 2] At 00:04.500, the camera cuts. The camera holds on the aisle. Inès sets down the cups. <Subject 1> wears a white shirt and black apron, looks alert, and stands by the aisle. <Subject 3> wears a navy raincoat, looks thoughtful, and stands at the window. <Subject 1> (S3) says in a clear, measured voice: <d>[French] Le quai a changé.</d>\n\noverall_soundscape:\nCups clink and rain taps the windows.\n\nnon_diegetic_music:\nN/A",
+      "images": [
+        "deas-inputs/ines.jpg",
+        "deas-inputs/theo.jpg",
+        "deas-inputs/mara.jpg",
+        "deas-inputs/cafe.jpg"
+      ],
+      "audio": [
+        {
+          "file": "deas-inputs/ines.wav",
+          "trimStart": 0,
+          "trimEnd": 3
+        },
+        {
+          "file": "deas-inputs/theo.wav",
+          "trimStart": 0,
+          "trimEnd": 4
+        },
+        {
+          "file": "deas-inputs/mara.wav",
+          "trimStart": 1,
+          "trimEnd": 5
+        }
+      ],
+      "videos": [
+        {
+          "file": "deas-inputs/cafe-motion.mp4",
+          "trimStart": 1.25,
+          "trimEnd": 6.5
+        }
+      ],
+      "refmods": [
+        {
+          "slot": 1,
+          "name": "fixture-theo",
+          "strength": 0.8,
+          "description": "theo visual identity"
+        },
+        {
+          "slot": 2,
+          "name": "fixture-mara",
+          "strength": 0.8,
+          "description": "mara visual identity"
+        }
+      ]
+    }
+  },
+  {
+    "name": "platform",
+    "scene": "platform-wait",
+    "references": [
+      {
+        "label": "<Picture 1>",
+        "owner": "mara",
+        "asset": "mara-photo",
+        "file": "deas-inputs/mara.jpg"
+      },
+      {
+        "label": "<Picture 2>",
+        "owner": "platform",
+        "asset": "platform-photo",
+        "file": "deas-inputs/platform.jpg"
+      }
+    ],
+    "queue": {
+      "family": "minimax-h3",
+      "mode": "ref2va",
+      "frameRate": 24,
+      "frames": 124,
+      "positivePrompt": "subject_definitions:\n<Subject 1> is Mara, a woman with a dark blunt bob. Visual identity from <Picture 1>.\n<Subject 2> is the station platform. Appearance from <Picture 2>.\n\nsummary:\n[reference generation] Mara searches the platform at <Subject 2>.\n\nretention_analysis:\n<Subject 1>: partially_preserved - retain the identity or setting from <Picture 1>.\n<Subject 2>: partially_preserved - retain the identity or setting from <Picture 2>.\n\ndetailed_description:\nLive-action drama in cool evening light. Mara searches the platform at <Subject 2>.\n\n[Shot 1] The camera pans slowly left. Mara scans the empty track. <Subject 1> wears a navy raincoat, looks worried, and stands under the canopy.\n\noverall_soundscape:\nWater drips from the canopy.\n\nnon_diegetic_music:\nN/A",
+      "images": [
+        "deas-inputs/mara.jpg",
+        "deas-inputs/platform.jpg"
+      ],
+      "audio": [],
+      "videos": []
+    }
+  }
+]

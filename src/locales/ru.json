@@ -14,5 +14,16 @@
   "app.instrument": "Локальный творческий инструмент",
   "app.update": "Доступно обновление: {list}",
   "app.updateNodes": "Узлы DaSiWa",
-  "app.dismiss": "Скрыть"
+  "app.dismiss": "Скрыть",
+  "app.isolated.title": "ИЗОЛИРОВАННЫЙ ТЕСТОВЫЙ РЕЖИМ",
+  "app.isolated.webview": "Профиль WebView",
+  "app.isolated.endpointMissing": "Тестовый сервер не выбран",
+  "app.isolated.replay": "Записанные ответы Forge",
+  "app.isolated.liveAuthoring": "Локальный планировщик и Forge без сети",
+  "app.isolated.forgeBlocked": "Вызовы Forge заблокированы",
+  "app.isolated.copy": "Импортированная копия",
+  "app.isolated.launch": "Для подготовки сцены запустите приложение с --test-backend и --test-model.",
+  "app.isolated.missingModel": "Выбранной модели H3 нет в списке тестового сервера.",
+  "app.isolated.renderBlocked": "Рендеринг в тестовом профиле заблокирован. Используйте подготовку в окне генерации.",
+  "app.isolated.studio": "Студия"
 }

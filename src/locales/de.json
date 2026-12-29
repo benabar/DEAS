@@ -14,5 +14,16 @@
   "app.instrument": "Ein kreatives Werkzeug mit lokalem Fokus",
   "app.update": "Update verfügbar: {list}",
   "app.updateNodes": "DaSiWa-Nodes",
-  "app.dismiss": "Ausblenden"
+  "app.dismiss": "Ausblenden",
+  "app.isolated.title": "ISOLIERTER TESTMODUS",
+  "app.isolated.webview": "WebView-Profil",
+  "app.isolated.endpointMissing": "Kein Test-Backend ausgewählt",
+  "app.isolated.replay": "Aufgezeichnete Forge-Antworten",
+  "app.isolated.liveAuthoring": "Lokaler Planer und Forge offline",
+  "app.isolated.forgeBlocked": "Live-Forge gesperrt",
+  "app.isolated.copy": "Importierte Kopie",
+  "app.isolated.launch": "Zum Vorbereiten einer Szene mit --test-backend und --test-model starten.",
+  "app.isolated.missingModel": "Das ausgewählte H3-Modell fehlt im Test-Backend.",
+  "app.isolated.renderBlocked": "Rendern ist im Testprofil gesperrt. Verwenden Sie „In Generieren vorbereiten“.",
+  "app.isolated.studio": "Studio"
 }

@@ -46,6 +46,7 @@ Top-level tabs: Studio · Library · Prompt Forge · Chat · TVE · Comfy on the
 | Chat: conversation, prompt writing, model guides, tag lookups and optional web search | [Chat](CHAT.md) |
 | Media Analysis: tags, Describe, Open in ComfyUI and the video frame picker | [Media Analysis](MEDIA-ANALYSIS.md) |
 | Dark Wizards: guided helpers that prepare Generate — Replace, Movie Maker, Grid | [Dark Wizards](DARK-WIZARDS.md) |
+| Movie Maker H3 compiler and Director request verification | [REF2VA compiler prototype](H3-MOVIE-PROTOTYPE.md) |
 | Run Plan (Ablaufplan) and legacy Engine diagnostics | [Run Plan](STUDIO.md#run-plan-and-engine-diagnostics) |
 | Media dock, starred media, preview, playback and embedded metadata | [Media](MEDIA.md) |
 | Library → Catalog / Installed, Scan Files; Backend → Provider authorization | [Library and authorization](LIBRARY.md) |

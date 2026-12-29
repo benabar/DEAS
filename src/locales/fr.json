@@ -14,5 +14,16 @@
   "app.instrument": "Un instrument créatif conçu pour fonctionner en local",
   "app.update": "Mise à jour disponible : {list}",
   "app.updateNodes": "Nodes DaSiWa",
-  "app.dismiss": "Masquer"
+  "app.dismiss": "Masquer",
+  "app.isolated.title": "MODE TEST ISOLÉ",
+  "app.isolated.webview": "Profil WebView",
+  "app.isolated.endpointMissing": "Aucun moteur de test sélectionné",
+  "app.isolated.replay": "Réponses Forge enregistrées",
+  "app.isolated.liveAuthoring": "Planificateur et Forge locaux hors ligne",
+  "app.isolated.forgeBlocked": "Forge direct bloqué",
+  "app.isolated.copy": "Copie importée",
+  "app.isolated.launch": "Lancez avec --test-backend et --test-model pour préparer une scène.",
+  "app.isolated.missingModel": "Le modèle H3 sélectionné est absent de la liste du moteur de test.",
+  "app.isolated.renderBlocked": "Le rendu est bloqué dans le profil de test. Utilisez Préparer dans Générer.",
+  "app.isolated.studio": "Studio"
 }

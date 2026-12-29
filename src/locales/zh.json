@@ -14,5 +14,16 @@
   "app.instrument": "以本地为优先的创作工具",
   "app.update": "有可用更新：{list}",
   "app.updateNodes": "DaSiWa 节点",
-  "app.dismiss": "关闭"
+  "app.dismiss": "关闭",
+  "app.isolated.title": "隔离测试模式",
+  "app.isolated.webview": "WebView 配置文件",
+  "app.isolated.endpointMissing": "未选择测试后端",
+  "app.isolated.replay": "已录制的 Forge 响应",
+  "app.isolated.liveAuthoring": "离线本地规划器与 Forge",
+  "app.isolated.forgeBlocked": "已禁止实时 Forge",
+  "app.isolated.copy": "已导入的副本",
+  "app.isolated.launch": "要准备场景，请使用 --test-backend 和 --test-model 启动。",
+  "app.isolated.missingModel": "测试后端列表中没有选定的 H3 模型。",
+  "app.isolated.renderBlocked": "测试配置禁止渲染，请使用生成面板中的准备功能。",
+  "app.isolated.studio": "工作室"
 }

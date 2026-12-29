@@ -1956,3 +1956,24 @@ fn a_large_tokenizer_does_not_hide_a_model_without_a_type() {
     std::fs::write(&path, bytes).unwrap();
     assert!(language_gguf(&path));
 }
+
+#[tokio::test]
+async fn movie_director_provider_quota_and_forge_errors_retain_diagnostics() {
+    let mock_value = "fixture-authoring-value";
+    let body = json!({"error":{"code":"insufficient_quota","message":mock_value}});
+    let (url, server) = http_fixture(429, body.to_string().into_bytes(), "");
+    let err = remote(&config(Provider::Openai, url), &request(), Duration::from_secs(5))
+        .await.unwrap_err();
+    assert_eq!(err, "LLM server returned HTTP 429: provider quota exhausted");
+    server.join().unwrap();
+
+    let body = json!({"message": format!("Model quota exceeded for {mock_value}")});
+    let (url, server) = http_fixture(429, body.to_string().into_bytes(), "");
+    let root = tempfile::tempdir().unwrap();
+    let mut saved = config(Provider::Openai, url.clone());
+    saved.api_key = mock_value.into();
+    write(root.path(), saved).unwrap();
+    let err = forge(&url, root.path().to_str().unwrap(), "h3", json!({})).await.unwrap_err();
+    assert_eq!(err, "429 Model quota exceeded for [redacted]");
+    server.join().unwrap();
+}
