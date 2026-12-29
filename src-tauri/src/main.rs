@@ -493,6 +493,18 @@ fn guard_commands(
             _ => &serde_json::Value::Null,
         };
         let command = invoke.message.command();
+        if profile.has_live_authoring() && matches!(command,
+            "native_forge" | "native_llm_read" | "native_llm_models" | "native_llm_generate" | "native_llm_cancel")
+        {
+            let app = invoke.message.webview_ref().app_handle().clone();
+            let command = command.to_owned();
+            let args = args.clone();
+            invoke.resolver.respond_async(async move {
+                app.state::<deas::isolated_test::Profile>()
+                    .author_command(&command, &args).await.map_err(tauri::ipc::InvokeError::from)
+            });
+            return true;
+        }
         if command == "native_forge" {
             let result = profile.forge_replay(args);
             invoke.resolver.respond(result.map_err(tauri::ipc::InvokeError::from));

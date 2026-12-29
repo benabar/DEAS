@@ -12,6 +12,7 @@ import { ReferenceThumbnail } from '../studio/ReferenceThumbnail';
 import { ReferencePeople, pictureLabels, type VideoRef } from '../studio/ReferencesPanel';
 import { labelCharacters } from '../../lib/forge';
 import { MoviePlayer } from './MoviePlayer';
+import { isolatedTest } from '../../lib/isolatedTest';
 import { sceneCaps } from './SceneInputs';
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -114,6 +115,7 @@ export function MovieMediaPool({ media, scenes, usedIn, roleOf, planPlaced = () 
   const bulkRoles = [...new Set(media.filter(x => isSelected(x.path)).flatMap(x => mediaRoles(x.media, family)))];
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<MediaItem | null>(null);
+  const test = isolatedTest();
   const [query, setQuery] = useState(''), [sort, setSort] = useState<MediaSort>('date'), [view, setView] = useState<MediaView>('tiles'), [type, setType] = useState<MediaType>('all');
   const [ghost, setGhost] = useState<{ name: string; x: number; y: number } | null>(null);
   const [dropAt, setDropAt] = useState<string | null>(null);
@@ -216,8 +218,11 @@ export function MovieMediaPool({ media, scenes, usedIn, roleOf, planPlaced = () 
       </li>; })}
     </ul>}
     {ghost && <span className="movie-drag-ghost" style={{ left: ghost.x + 12, top: ghost.y + 12 }} aria-hidden="true">{ghost.name}</span>}
-    {picking && <ReferencesOverlay subtitle={t('wizards.movie.media.title')} pickerHint={t('studio.run.video.roles.pick')} onClose={() => setPicking(false)} onDropItems={add}
-      picker={<MediaPanel selected={picked} onSelect={setPicked} roots={roots} controls={{ query, onQuery: setQuery, sort, onSort: setSort, view, onView: setView, type, onType: setType }}/>}>
+    {picking && <ReferencesOverlay subtitle={t('wizards.movie.media.title')} pickerHint={t('studio.run.video.roles.pick')} onClose={() => setPicking(false)} onDropItems={test ? undefined : add}
+      picker={test ? <ul>
+        {(test.media ?? []).map(item => <li key={item.path}><button type="button" className="forge-ghost" aria-pressed={picked?.path === item.path}
+          onClick={() => setPicked({ ...item, name: fileName(item.path), src: toSrc(item.path) })}>{fileName(item.path)}</button></li>)}
+      </ul> : <MediaPanel selected={picked} onSelect={setPicked} roots={roots} controls={{ query, onQuery: setQuery, sort, onSort: setSort, view, onView: setView, type, onType: setType }}/>}>
       <ReferenceAssignmentBar selected={picked} actions={[{ id: 'movie', label: t('wizards.movie.media.addOne'), reason: !picked?.path ? t('studio.run.video.roles.pick') : media.some(x => x.path === picked.path) ? t('wizards.movie.media.already') : undefined, assign: () => { if (picked) add([picked]); } }]}/>
       {/* What is in the movie, right where it is dropped: shown at once, removable and in the order the planner reads it. */}
       <section className="movie-media-added" data-movie-media-added aria-label={t('wizards.movie.media.inMovie', { count: String(media.length) })}>

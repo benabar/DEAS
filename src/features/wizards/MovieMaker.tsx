@@ -444,7 +444,9 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   useEffect(() => {
     if (!native || !root) { setLlm([]); return; }
     let alive = true;
-    listPlannerModels(root).then(list => { if (alive) { setLlm(list); setLlmKey(k => k || firstPlanner(list)); } }, () => { if (alive) setLlm([]); });
+    listPlannerModels(root).then(list => { if (alive) { setLlm(list); setLlmKey(k => k || firstPlanner(list)); } }, e => {
+      if (alive) { setLlm([]); if (isolatedTest()?.liveAuthoring) setError(String(e)); }
+    });
     return () => { alive = false; };
   }, [native, root]);
   const llmModel = llm?.find(m => `${m.provider}:${m.id}` === llmKey);
@@ -470,7 +472,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
     const n = readPref<number>('forge.creativity', 5, (v): v is number => typeof v === 'number' && Number.isFinite(v));
     return {
       model: forgeModel, detail: readPref<number>('forge.detail', 5, (v): v is number => typeof v === 'number' && Number.isFinite(v)), creativity: forgeList?.creativity[n - 1] ?? '', creativityStep: n,
-      shots: readPref<string | number>('forge.h3.shots', 'Auto', (v): v is string | number => v === 'Auto' || (typeof v === 'number' && Number.isFinite(v))), seePictures: readPref<boolean>('forge.h3.see', false, (v): v is boolean => typeof v === 'boolean'),
+      shots: readPref<string | number>('forge.h3.shots', 'Auto', (v): v is string | number => v === 'Auto' || (typeof v === 'number' && Number.isFinite(v))), seePictures: !testMode && readPref<boolean>('forge.h3.see', false, (v): v is boolean => typeof v === 'boolean'),
       canvas: forgeCanvas(movieSize(movieRef.current.aspect, movieRender(movieRef.current).resolution, movieRef.current.render?.family ?? SHOT_FAMILY)), inputRoot: mediaRoots?.input, outputRoot: mediaRoots?.output, toSrc: convertFileSrc,
     };
   };
@@ -1324,7 +1326,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
   const [guideTick, setGuideTick] = useState(0);
   useEffect(() => {
     if (!guide || guidePending.current || guideBusy) return;
-    const a = nextGuideAction(movie, guide, { kind, plan, step, describe: native && !!root && !!llmModel && !!toDescribe });
+    const a = nextGuideAction(movie, guide, { kind, plan, step, describe: !testMode && native && !!root && !!llmModel && !!toDescribe });
     if (a === 'ready' || a === 'ask' || a === 'stuck') {
       setGuide(null);
       if (a === 'ready') setNote(t('wizards.movie.guide.planReady'));
@@ -1437,7 +1439,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
         onAdd={items => change(m => addMedia(m, items))} onRemove={path => { change(m => dropMedia(m, path)); if (panel?.kind === 'media' && panel.path === path) setPanel(null); }}
         onDropOnScene={(path, id) => { const x = movie.media?.find(y => y.path === path); if (!x) return; const role = roleOf(movie, path); assign(path, [...new Set([...scenesUsing(movie, path), id])], allLtx && role === 'reference' ? (x.media === 'video' ? 'source' : 'first') : role, x.label); }}
         onMove={(path, to) => change(m => moveMedia(m, path, to))}
-        onDescribe={native && root && llmModel ? () => describeAll() : null}
+        onDescribe={!testMode && native && root && llmModel ? () => describeAll() : null}
         selected={pickedMedia} onSelect={paths => { setMediaSel(paths); setBulkNote(''); }} onBulk={bulk} bulkNote={bulkNote} family={allLtx ? 'ltx-2' : 'minimax-h3'}/>
     </div>,
     song: <div key="song" data-movie-only="song" hidden={kind !== 'song' || !music?.file}>
@@ -1895,7 +1897,7 @@ export function MovieMaker({ root, mediaRoots, folders = {}, endpoint, models = 
       <MovieMediaIdentity movie={movie} path={panelMedia.path} onChange={change}/>
       <MovieMediaSettings family={allLtx ? 'ltx-2' : 'minimax-h3'} item={panelMedia} scenes={poolScenes} used={scenesUsing(movie, panelMedia.path)} current={roleOf(movie, panelMedia.path)} refused={refused} toSrc={convertFileSrc}
         onEverywhere={roleOf(movie, panelMedia.path) === 'reference' ? (on => { const { movie: next, skipped } = setEverywhere(movieRef.current, panelMedia.path, on); movieRef.current = next; setMovie(next); setDirty(true); setEverywhereNote(!on || !skipped.length ? undefined : { path: panelMedia.path, scenes: new Set(skipped.map(x => x.scene)).size }); }) : null}
-        onDescribe={native && root && llmModel ? () => void describeAll(panelMedia.path) : null} describing={describing}
+        onDescribe={!testMode && native && root && llmModel ? () => void describeAll(panelMedia.path) : null} describing={describing}
         endpoint={endpoint} root={root} roots={mediaRoots}
         onNote={note => change(m => setMediaNote(m, panelMedia.path, note))} onAssign={(scenes, role, label, director) => assign(panelMedia.path, scenes, role, label, director)}/>
     </MoviePanel>}

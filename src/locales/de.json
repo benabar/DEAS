@@ -19,6 +19,7 @@
   "app.isolated.webview": "WebView-Profil",
   "app.isolated.endpointMissing": "Kein Test-Backend ausgewählt",
   "app.isolated.replay": "Aufgezeichnete Forge-Antworten",
+  "app.isolated.liveAuthoring": "Lokaler Planer und Forge offline",
   "app.isolated.forgeBlocked": "Live-Forge gesperrt",
   "app.isolated.copy": "Importierte Kopie",
   "app.isolated.launch": "Zum Vorbereiten einer Szene mit --test-backend und --test-model starten.",

@@ -19,6 +19,7 @@
   "app.isolated.webview": "WebView 프로필",
   "app.isolated.endpointMissing": "테스트 백엔드가 선택되지 않음",
   "app.isolated.replay": "기록된 Forge 응답",
+  "app.isolated.liveAuthoring": "오프라인 로컬 플래너와 Forge",
   "app.isolated.forgeBlocked": "실시간 Forge 차단",
   "app.isolated.copy": "가져온 사본",
   "app.isolated.launch": "장면을 준비하려면 --test-backend 및 --test-model 옵션을 지정하여 실행하세요.",

@@ -6,6 +6,8 @@ export interface IsolatedTest {
   imported: string | null;
   model: string | null;
   replay: boolean;
+  liveAuthoring?: boolean;
+  media?: { path: string; media: 'image' | 'audio' | 'video' }[];
 }
 
 export const isolatedTest = (): IsolatedTest | undefined =>

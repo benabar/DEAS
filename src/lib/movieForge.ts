@@ -131,7 +131,7 @@ export function sceneForgeRequest(m: MovieManifest, sceneId: string, s: SceneFor
       'Write the detailed description, camera, environment, soundscape and summary from the authored brief. Preserve its time of day, props, causality and ending. Do not invent a role, action or change that contradicts the brief. Use [Shot 1] and numbered internal cuts at MM:SS.mmm within this clip. An edit between clips is not an internal cut.',
       ...(lines.length ? ['Insert these exact spoken clauses once each, in this order, only in detailed_description. Never quote them elsewhere:', ...lines] : ['No spoken lines for this scene.']),
     ].join('\n');
-    return { request: { model: s.model, mode: 'REF2VA', brief, duration: bound.seconds, shots: s.shots,
+    return { request: { model: s.model, mode: 'REF2VA', brief, existing_definitions: definitions, duration: bound.seconds, shots: s.shots,
       detail: s.detail, creativity: s.creativity, references, easy: false, see_pictures: s.seePictures } };
   }
   const v = scene.inputs ?? {};

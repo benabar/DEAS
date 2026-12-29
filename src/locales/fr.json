@@ -19,6 +19,7 @@
   "app.isolated.webview": "Profil WebView",
   "app.isolated.endpointMissing": "Aucun moteur de test sélectionné",
   "app.isolated.replay": "Réponses Forge enregistrées",
+  "app.isolated.liveAuthoring": "Planificateur et Forge locaux hors ligne",
   "app.isolated.forgeBlocked": "Forge direct bloqué",
   "app.isolated.copy": "Copie importée",
   "app.isolated.launch": "Lancez avec --test-backend et --test-model pour préparer une scène.",

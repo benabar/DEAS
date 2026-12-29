@@ -224,7 +224,7 @@ export default function App(){
      <strong>{t('app.isolated.title')}</strong>
      <p><code>{isolated.root}</code></p>
      <details><summary>{t('app.isolated.webview')}</summary><code>{isolated.webview}</code></details>
-     <p>{isolated.endpoint ?? t('app.isolated.endpointMissing')} · {isolated.replay ? t('app.isolated.replay') : t('app.isolated.forgeBlocked')}</p>
+     <p>{isolated.endpoint ?? t('app.isolated.endpointMissing')} · {isolated.liveAuthoring ? t('app.isolated.liveAuthoring') : isolated.replay ? t('app.isolated.replay') : t('app.isolated.forgeBlocked')}</p>
      {isolated.imported && <p>{t('app.isolated.copy')} <code>{isolated.imported}</code></p>}
      {testIssue && <p role="alert">{t(testIssue)}</p>}
      {(!isolated.endpoint || !isolated.model) && <p>{t('app.isolated.launch')}</p>}

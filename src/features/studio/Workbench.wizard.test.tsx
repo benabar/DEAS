@@ -1554,7 +1554,7 @@ test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 sc
     expect(el<HTMLButtonElement>('[data-movie-shot-make]').disabled).toBe(true);
     click('[data-movie-shot-prepare]');
     await waitFor(() => expect(prepared).toHaveLength(handoversBeforeTest + 1));
-    expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(v4ForgeText(5));
+    await waitFor(() => expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(v4ForgeText(5)));
     expect(el<HTMLButtonElement>('[data-run]').disabled).toBe(true);
     click('[data-run]');
     expect(submissions).toHaveLength(12);

@@ -3357,3 +3357,41 @@ it('LoRAs for the whole film reach every scene, and a scene can add its own or c
   expect(onPrepare.mock.calls[0][0].loras).toEqual([{ name: loraA.name, strength: 0.7 }, { name: loraB.name, strength: 1 }]);
   expect(onPrepare.mock.calls[0][0].positive).toBe('neon noir. a');
 });
+
+it('creates an isolated film and saves permanent ownership for explicitly selected media', async () => {
+  const paths = ['/fixture/ada.png', '/fixture/ada.wav', '/fixture/lin.png', '/fixture/lin.wav'];
+  Object.defineProperty(window, '__DEAS_ISOLATED_TEST__', { configurable: true, value: {
+    media: paths.map(path => ({ path, media: path.endsWith('.wav') ? 'audio' : 'image' })),
+  } });
+  try {
+    view();
+    await waitFor(() => expect(q('[data-movie-title]')).toBeTruthy());
+    fireEvent.change(q('[data-movie-title]'), { target: { value: 'A new film' } });
+    fireEvent.change(q('[data-movie-story]'), { target: { value: 'Ada and Lin investigate an unusual clue.' } });
+    for (const name of ['Ada', 'Lin']) {
+      fireEvent.change(q('[data-movie-identity-name]'), { target: { value: name } });
+      fireEvent.click(q('[data-movie-identity-add]'));
+    }
+    fireEvent.click(q('[data-movie-media-add]'));
+    for (const path of paths) {
+      fireEvent.click(screen.getByRole('button', { name: path.split('/').at(-1)!, exact: true }));
+      fireEvent.click(q('[data-video-role="movie"]'));
+    }
+    fireEvent.click(q('dialog.references-overlay header button'));
+    for (const [index, path] of paths.entries()) {
+      fireEvent.click(q(`[data-movie-media-open="${path}"]`));
+      const owner = q('[data-movie-media-owner]') as HTMLSelectElement;
+      fireEvent.change(owner, { target: { value: owner.options[index < 2 ? 1 : 2].value } });
+    }
+    fireEvent.click(q('[data-movie-save]'));
+    await waitFor(() => expect(calls('native_movie_save')).toHaveLength(1));
+    const film = JSON.parse(calls('native_movie_save')[0].manifest as string);
+    expect(film.cast.map(({ name }: { name: string }) => name)).toEqual(['Ada', 'Lin']);
+    expect(film.media.map(({ path, characterId }: { path: string; characterId: string }) => [path, characterId])).toEqual(
+      paths.map((path, index) => [path, film.cast[index < 2 ? 0 : 1].id]),
+    );
+    expect(calls('native_movie_open')).toHaveLength(0);
+  } finally {
+    Reflect.deleteProperty(window, '__DEAS_ISOLATED_TEST__');
+  }
+});

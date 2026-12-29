@@ -15,6 +15,9 @@ pub struct Launch {
     backend: Option<reqwest::Url>,
     replay: Option<PathBuf>,
     model: Option<String>,
+    selected_media: Vec<PathBuf>,
+    ollama: Option<reqwest::Url>,
+    writer: Option<String>,
 }
 
 pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Option<Launch>, String> {
@@ -39,6 +42,17 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Option<Laun
         match flag.to_str() {
             Some("--test-project") if launch.project.is_none() => launch.project = Some(value.into()),
             Some("--test-media-root") => launch.media.push(value.into()),
+            Some("--test-media") if launch.selected_media.len() < 32 => launch.selected_media.push(value.into()),
+            Some("--test-live-ollama") if launch.ollama.is_none() => {
+                launch.ollama = Some(endpoint(value.to_str().ok_or("Invalid test Ollama endpoint.")?)?);
+            }
+            Some("--test-writer") if launch.writer.is_none() => {
+                let name = value.into_string().map_err(|_| "Invalid test writer name.")?;
+                if name.is_empty() || name.len() > 200 || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"/:._-".contains(&c)) {
+                    return Err("Supply the exact local Ollama model name.".into());
+                }
+                launch.writer = Some(name);
+            }
             Some("--test-replay") if launch.replay.is_none() => launch.replay = Some(value.into()),
             Some("--test-model") if launch.model.is_none() => {
                 let name = value.into_string().map_err(|_| "Invalid test model name.")?;
@@ -51,6 +65,13 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Option<Laun
                 launch.backend = Some(endpoint(value.to_str().ok_or("Invalid test endpoint.")?)?);
             }
             _ => return Err("Unknown or repeated isolated test option.".into()),
+        }
+    }
+    if launch.ollama.is_some() || launch.writer.is_some() {
+        if launch.writer.is_none() || launch.ollama.is_none() || launch.backend.is_none()
+            || launch.ollama == launch.backend || launch.replay.is_some()
+        {
+            return Err("Live authoring requires a distinct test backend and Ollama endpoint, one writer, and no replay.".into());
         }
     }
     Ok(Some(launch))
@@ -191,6 +212,8 @@ pub struct Profile {
     replay: Vec<Value>,
     imported: Option<String>,
     model: Option<String>,
+    selected_media: Vec<Value>,
+    author: Option<LiveAuthor>,
 }
 
 impl Profile {
@@ -202,10 +225,32 @@ impl Profile {
         if media.iter().any(|path| !path.is_dir() || official.iter().any(|root| under(root, path))) {
             return Err("Select a specific media directory outside the official DEAS profile.".into());
         }
+        let author = match (&launch.ollama, &launch.writer) {
+            (Some(ollama), Some(writer)) => {
+                require_private_network()?;
+                Some(LiveAuthor { config: crate::llm::LlmConfig {
+                    provider: crate::llm::Provider::Ollama, base_url: ollama.to_string(), api_key: String::new(),
+                }, writer: writer.clone() })
+            }
+            _ => None,
+        };
         let mut profile = Self {
             webview: local.join("webview"), data, files: Default::default(), media, official,
             backend: launch.backend.clone(), replay: Vec::new(), imported: None, model: launch.model.clone(),
+            selected_media: Vec::new(), author,
         };
+        for path in &launch.selected_media {
+            let path = profile.approve_media(path)?;
+            let kind = match path.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+                "png" | "jpg" | "jpeg" | "webp" => "image",
+                "wav" | "flac" | "mp3" | "m4a" | "ogg" => "audio",
+                "mp4" | "mov" | "mkv" | "webm" => "video",
+                _ => return Err("Select a supported picture, audio or video file for the movie.".into()),
+            };
+            if profile.files.insert(path.clone()) {
+                profile.selected_media.push(json!({"path":path,"media":kind}));
+            }
+        }
         let project = launch.project.as_deref().map(|path| profile.read_selection(path)).transpose()?;
         if let Some(path) = &launch.replay {
             let text = profile.read_selection(path)?;
@@ -233,11 +278,7 @@ impl Profile {
     fn import(&mut self, text: &str) -> Result<(), String> {
         let mut manifest = crate::movie_store::parse(text)?;
         for path in manifest_paths(&manifest) {
-            let path = private_path(Path::new(path), &self.official)?;
-            if !self.media.iter().any(|root| under(&path, root)) || !path.is_file() {
-                return Err("A project reference is outside the explicitly selected media directory.".into());
-            }
-            ordinary_file(&path)?;
+            let path = self.approve_media(Path::new(path))?;
             self.files.insert(path);
         }
         let id = format!("test-{}", uuid::Uuid::new_v4().simple());
@@ -248,12 +289,22 @@ impl Profile {
         Ok(())
     }
 
+    fn approve_media(&self, path: &Path) -> Result<PathBuf, String> {
+        let path = private_path(path, &self.official)?;
+        if !self.media.iter().any(|root| under(&path, root)) {
+            return Err("A movie reference is outside the explicitly selected media directories.".into());
+        }
+        ordinary_file(&path)?;
+        Ok(path)
+    }
+
     pub fn files(&self) -> impl Iterator<Item = &PathBuf> { self.files.iter() }
 
     pub fn ui(&self) -> Value {
         json!({
             "root": self.data, "webview": self.webview, "endpoint": self.backend.as_ref().map(reqwest::Url::as_str), "imported": self.imported,
             "replay": !self.replay.is_empty(), "model": self.model,
+            "media": self.selected_media, "liveAuthoring": self.author.is_some(),
         })
     }
 
@@ -303,6 +354,51 @@ impl Profile {
         }
     }
 
+    pub fn has_live_authoring(&self) -> bool { self.author.is_some() }
+
+    pub async fn author_command(&self, command: &str, args: &Value) -> Result<Value, String> {
+        let result = self.author_request(command, args).await;
+        if result.is_err() {
+            crate::logs::push(crate::logs::Source::Deas, "WARN: Isolated Movie Maker authoring was refused or failed");
+        }
+        result
+    }
+
+    async fn author_request(&self, command: &str, args: &Value) -> Result<Value, String> {
+        require_private_network()?;
+        let author = self.author.as_ref().ok_or("Live authoring is disabled.")?;
+        if command != "native_llm_cancel" && args["root"].as_str().map(Path::new) != Some(self.data.as_path()) {
+            return Err("Authoring can only use the current isolated test profile.".into());
+        }
+        match command {
+            "native_llm_read" => Ok(json!(author.config)),
+            "native_llm_models" => Ok(json!({"models":[author.installed_model().await?],"warnings":[]})),
+            "native_llm_cancel" => Ok(json!(crate::llm::native_llm_cancel(author_request_id(&args["requestId"])?))),
+            "native_llm_generate" => {
+                let request: crate::llm::LlmRequest = serde_json::from_value(args["request"].clone()).map_err(|_| "Invalid isolated planner request.")?;
+                if request.model.provider != crate::llm::Provider::Ollama || request.model.id != author.writer {
+                    return Err("The planner must use the selected local Ollama writer.".into());
+                }
+                let id = args.get("requestId").map(author_request_id).transpose()?;
+                let result = crate::llm::cancellable(id, crate::llm::generate(&self.data, &author.config, &request)).await?;
+                Ok(json!(result))
+            }
+            "native_forge" if self.bound_endpoint(args) => {
+                let route = args["route"].as_str().ok_or("Invalid isolated Forge route.")?;
+                if route == "models" {
+                    let model = author.installed_model().await?;
+                    return Ok(json!({"models":[{"id":format!("ollama:{}",model.id),"label":model.name}],
+                        "errors":{}, "creativity":[], "shot_counts":[1], "default_shots":1}));
+                }
+                let body = author.forge_body(route, &args["body"])?;
+                let backend = self.backend.as_ref().ok_or("No test backend selected.")?;
+                let root = self.data.to_str().ok_or("Invalid test profile path.")?;
+                crate::llm::forge_with_config(backend.as_str(), root, route, body, Some(&author.config)).await
+            }
+            _ => Err("This authoring action is blocked in the isolated test profile.".into()),
+        }
+    }
+
     pub fn forge_replay(&self, args: &Value) -> Result<Value, String> {
         if !self.bound_endpoint(args) || args["root"].as_str().map(Path::new) != Some(self.data.as_path()) {
             return Err("Select the test backend explicitly before opening Prompt Forge.".into());
@@ -331,6 +427,84 @@ impl Profile {
         }
         Err("No recorded Forge response matches this exact scene brief, timing and references.".into())
     }
+}
+
+struct LiveAuthor {
+    config: crate::llm::LlmConfig,
+    writer: String,
+}
+
+impl LiveAuthor {
+    async fn installed_model(&self) -> Result<crate::llm::Model, String> {
+        crate::llm::remote_models(&self.config).await?.into_iter()
+            .find(|model| model.id == self.writer)
+            .ok_or_else(|| "The selected writer must already be installed in the isolated Ollama instance.".into())
+    }
+
+    fn forge_body(&self, route: &str, body: &Value) -> Result<Value, String> {
+        let id = author_request_id(&body["request_id"])?;
+        if route == "cancel" {
+            return Ok(json!({"request_id":id}));
+        }
+        if route != "h3" || body["model"] != format!("ollama:{}", self.writer) || body["mode"] != "REF2VA"
+            || body.get("continuity").is_some() || body["see_pictures"] != false
+        {
+            return Err("Isolated live Forge only writes text briefs for H3 REF2VA with the selected writer.".into());
+        }
+        let refs = body["references"].as_array().ok_or("Missing Forge reference list.")?;
+        if refs.len() > 12 || refs.iter().any(|row| row.get("path").is_some() || row.get("local").is_some()) {
+            return Err("Isolated live Forge never uploads or opens a backend media path.".into());
+        }
+        let mut safe = serde_json::Map::new();
+        for field in ["model", "mode", "brief", "existing_definitions", "duration", "shots", "detail", "creativity", "references", "easy"] {
+            if let Some(value) = body.get(field) {
+                safe.insert(field.into(), value.clone());
+            }
+        }
+        safe.insert("request_id".into(), json!(id));
+        safe.insert("see_pictures".into(), Value::Bool(false));
+        Ok(Value::Object(safe))
+    }
+}
+
+fn author_request_id(value: &Value) -> Result<String, String> {
+    let value = value.as_str().ok_or("Missing isolated authoring request ID.")?;
+    uuid::Uuid::parse_str(value).map(|id| id.to_string()).map_err(|_| "Invalid isolated authoring request ID.".into())
+}
+
+const NETNS_ERROR: &str = "Live authoring requires the private Linux network namespace deas-movie-test with only loopback. Start the test backend, Ollama and DEAS inside that namespace.";
+
+fn require_private_network() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        const REGISTERED: &str = "/run/netns/deas-movie-test";
+        let directory = fs::symlink_metadata("/run/netns").map_err(|_| NETNS_ERROR)?;
+        let expected = fs::symlink_metadata(REGISTERED).map_err(|_| NETNS_ERROR)?;
+        // Compare the namespace handles, never an address or a caller's assertion.
+        let current = fs::metadata("/proc/self/ns/net").map_err(|_| NETNS_ERROR)?;
+        if !directory.is_dir() || directory.uid() != 0 || directory.mode() & 0o022 != 0
+            || !expected.is_file() || expected.uid() != 0
+            || (expected.dev(), expected.ino()) != (current.dev(), current.ino())
+        {
+            return Err(NETNS_ERROR.into());
+        }
+        let mut list = std::ptr::null_mut();
+        // getifaddrs returns a libc-owned, null-terminated list for the current network namespace.
+        if unsafe { libc::getifaddrs(&mut list) } != 0 { return Err(NETNS_ERROR.into()); }
+        let mut entry = list;
+        let mut only_loopback = true;
+        let mut loopback_up = false;
+        while !entry.is_null() {
+            let row = unsafe { &*entry };
+            only_loopback &= row.ifa_flags & libc::IFF_LOOPBACK as u32 != 0;
+            loopback_up |= row.ifa_flags & libc::IFF_LOOPBACK as u32 != 0 && row.ifa_flags & libc::IFF_UP as u32 != 0;
+            entry = row.ifa_next;
+        }
+        unsafe { libc::freeifaddrs(list); }
+        if only_loopback && loopback_up { return Ok(()); }
+    }
+    Err(NETNS_ERROR.into())
 }
 
 fn fresh_directory(path: &Path) -> Result<(), String> {
@@ -551,4 +725,54 @@ async fn isolated_live_refmods_sends_only_a_metadata_get() {
     let rows = crate::jobs::native_h3_refmods(base).await.unwrap();
     assert_eq!(rows[0]["kinds"], json!(["video"]));
     fixture.await.unwrap();
+}
+
+#[cfg(test)]
+mod live_author_tests {
+    use super::*;
+
+    #[test]
+    fn new_movie_media_must_be_named_inside_the_selected_roots() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("test");
+        let media = temp.path().join("media");
+        fs::create_dir(&media).unwrap();
+        let portrait = media.join("portrait.png");
+        let sibling = media.join("other.png");
+        fs::write(&portrait, b"fixture").unwrap();
+        fs::write(&sibling, b"fixture").unwrap();
+        let launch = Launch { selected_media: vec![portrait.clone()], media: vec![media], ..Default::default() };
+        let profile = Profile::create(&launch, data.clone(), data, vec![]).unwrap();
+        assert_eq!(profile.ui()["imported"], Value::Null);
+        assert_eq!(profile.ui()["media"][0]["media"], "image");
+        assert!(profile.media_file(portrait.to_str().unwrap()));
+        assert!(!profile.media_file(sibling.to_str().unwrap()));
+        assert_eq!(profile.files().count(), 1);
+    }
+
+    #[test]
+    fn live_forge_rejects_other_routes_models_and_attachment_paths() {
+        let author = LiveAuthor {
+            config: crate::llm::LlmConfig {
+                provider: crate::llm::Provider::Ollama, base_url: "http://127.0.0.1:8792/".into(),
+                api_key: String::new(),
+            },
+            writer: "fixture:local".into(),
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut body = json!({"request_id":id,"model":"ollama:fixture:local","mode":"REF2VA","see_pictures":false,
+          "brief":"A fictional scene","existing_definitions":"binding contract","references":[{"kind":"image"}],
+          "settings":{"openai_api_key":"fixture-unused"}});
+        let safe = author.forge_body("h3", &body).unwrap();
+        assert_eq!(safe["brief"], body["brief"]);
+        assert_eq!(safe["existing_definitions"], body["existing_definitions"]);
+        assert!(safe.get("settings").is_none());
+        assert!(author.forge_body("write",&body).is_err());
+        assert!(author.forge_body("release",&body).is_err());
+        body["references"][0]["path"] = json!("foreign.png");
+        assert!(author.forge_body("h3",&body).is_err());
+        body["references"][0] = json!({"kind":"image"});
+        body["model"] = json!("openai:foreign");
+        assert!(author.forge_body("h3",&body).is_err());
+    }
 }

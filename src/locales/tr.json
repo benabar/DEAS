@@ -19,6 +19,7 @@
   "app.isolated.webview": "WebView profili",
   "app.isolated.endpointMissing": "Test arka ucu seçilmedi",
   "app.isolated.replay": "Kaydedilmiş Forge yanıtları",
+  "app.isolated.liveAuthoring": "Çevrimdışı yerel planlayıcı ve Forge",
   "app.isolated.forgeBlocked": "Canlı Forge engellendi",
   "app.isolated.copy": "İçe aktarılan kopya",
   "app.isolated.launch": "Sahne hazırlamak için --test-backend ve --test-model ile başlatın.",
