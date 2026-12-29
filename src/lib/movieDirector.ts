@@ -200,6 +200,9 @@ export function directorInputs(movie: MovieManifest, scene: MovieItem): { scene:
   for (const ref of selected) {
     const file = pool.find(file => file.path === ref.path);
     if (!file || file.media !== ref.media) throw new Error('A scene reference is missing from its media tiles or has changed kind.');
+    if (file.characterId && (file.label === 'place' || ref.label === 'place')) {
+      throw new Error('A setting reference cannot be owned by a character. Review its media tile.');
+    }
   }
   const pictured = selected.filter(ref => ref.media !== 'audio').flatMap(ref => owner.get(ref.path) ?? []);
   const speakers = new Set(lines.flatMap(line => !line.voiceover && line.characterId ? [line.characterId] : []));
@@ -216,7 +219,7 @@ export function directorInputs(movie: MovieManifest, scene: MovieItem): { scene:
   });
   for (const person of people) {
     if (!active.has(person.id) || person.refmods?.length || pictured.includes(person.id)) continue;
-    const visuals = pool.filter(file => file.characterId === person.id && file.media !== 'audio');
+    const visuals = pool.filter(file => file.characterId === person.id && file.media !== 'audio' && file.label !== 'place');
     if (visuals.length !== 1) throw new Error(`Choose one visual reference tile or a RefMod for ${person.name}.`);
     refs.push(mediaRef(visuals[0]));
   }
@@ -224,7 +227,7 @@ export function directorInputs(movie: MovieManifest, scene: MovieItem): { scene:
     const local = refs.filter(ref => ref.media === 'audio' && owner.get(ref.path) === id);
     if (local.length > 1) throw new Error(`Multiple voice tiles are selected for ${names.get(id)}.`);
     if (local.length) continue;
-    const available = pool.filter(file => file.media === 'audio' && file.characterId === id);
+    const available = pool.filter(file => file.media === 'audio' && file.characterId === id && file.label !== 'place');
     if (available.length === 1) refs.push(mediaRef(available[0]));
     else if (speakers.has(id) || available.length > 1) throw new Error(`Choose one voice tile for ${names.get(id)}.`);
   }

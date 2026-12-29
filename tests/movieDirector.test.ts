@@ -271,6 +271,8 @@ test('automatic Forge rejects field mistakes reported in V4 before approval', ()
   }
   assert.throws(() => directorInputs(film, { ...film.items.find(i => i.id === 'seg-10')!, activeCast: ['a'] }), /conflicts/);
   const scene = film.items.find(i => i.id === 'seg-12')!;
+  const ownedSetting = { ...film, media: film.media!.map(file => file.path === '/fixture/cabana.png' ? { ...file, characterId: 'b' } : file) };
+  assert.throws(() => directorInputs(ownedSetting, scene), /setting reference/);
   const missing = { ...film, media: film.media!.filter(file => file.path !== '/fixture/b.wav') };
   assert.throws(() => directorInputs(missing, scene), /one voice tile for Beryl/);
   const ambiguous = { ...film, media: [...film.media!, { path: '/fixture/other.wav', media: 'audio' as const, characterId: 'b' }] };
