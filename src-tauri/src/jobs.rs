@@ -1118,7 +1118,7 @@ fn validate_movie_graph(intent: &Value, graph: &Value) -> Result<(), String> {
     Ok(())
 }
 
-const MOVIE_REFMOD_ERROR: &str = "The Movie Maker RefMod entries do not match the approved image references. Refresh the RefMod library and prepare the scene again.";
+const MOVIE_REFMOD_ERROR: &str = "The Movie Maker RefMod entries do not match the approved visual references. Refresh the RefMod library and prepare the scene again.";
 
 fn approved_refmod_entries(approval: &Value) -> Result<Option<Vec<(String, &Value)>>, String> {
     let Some(kinds) = approval.get("refmodKinds") else {
@@ -1132,23 +1132,57 @@ fn approved_refmod_entries(approval: &Value) -> Result<Option<Vec<(String, &Valu
     if kinds.len() != rows.len() {
         return Err(MOVIE_REFMOD_ERROR.into());
     }
-    let mut expanded = 0;
+    let (mut latent_images, mut latent_videos) = (0, 0);
     let mut entries = Vec::with_capacity(rows.len());
     for (row, kinds) in rows.iter().zip(kinds) {
         let name = row["name"].as_str().ok_or(MOVIE_REFMOD_ERROR)?;
         let members = kinds.as_array().ok_or(MOVIE_REFMOD_ERROR)?;
-        if members.is_empty() || members.len() > 9 || members.iter().any(|k| k != "image") {
+        if members.is_empty() {
             return Err(MOVIE_REFMOD_ERROR.into());
         }
-        expanded += members.len();
+        for kind in members {
+            match kind.as_str() {
+                Some("image") => latent_images += 1,
+                Some("video") => latent_videos += 1,
+                _ => return Err(MOVIE_REFMOD_ERROR.into()),
+            }
+        }
         entries.push((crate::jobs_video::refmod_bundle_name(name), kinds));
     }
     let media = approval["media"].as_array().ok_or(MOVIE_REFMOD_ERROR)?;
     let images = media.iter().filter(|row| row["type"] == "image").count();
-    if expanded + images > 9 || expanded + media.len() > 12 {
+    let videos = media.iter().filter(|row| row["type"] == "video").count();
+    // Count each encoded member in its native lane. Raw-file trim limits stay in validate_h3_media.
+    if images + latent_images > 9
+        || videos + latent_videos > 3
+        || media.len() + latent_images + latent_videos > 12
+    {
         return Err(MOVIE_REFMOD_ERROR.into());
     }
     Ok(Some(entries))
+}
+
+/// Compare the ordered member list with DaSiWa's read-only library before prepare and dispatch.
+async fn check_movie_refmod_library(
+    client: &reqwest::Client,
+    base: &reqwest::Url,
+    approval: &Value,
+) -> Result<(), String> {
+    let Some(entries) = approved_refmod_entries(approval)? else {
+        return Ok(());
+    };
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let library = get(client, base, "dasiwa/refmods").await.map_err(|_| MOVIE_REFMOD_ERROR)?;
+    let rows = library.as_array().ok_or(MOVIE_REFMOD_ERROR)?;
+    for (name, kinds) in entries {
+        let mut matches = rows.iter().filter(|row| row["name"].as_str() == Some(name.as_str()));
+        if !matches.next().is_some_and(|row| &row["kinds"] == kinds) || matches.next().is_some() {
+            return Err(MOVIE_REFMOD_ERROR.into());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn compile(i: &Value) -> Result<Value, String> {
@@ -3777,18 +3811,10 @@ impl Jobs {
         // input off the card (the door mirrors this in `fill_plane::check_pairing_laws`).
         crate::jobs::check_input_canvas(input_root, &intent)?;
         let mut graph = compile(&intent)?;
-        if let Some(entries) = approved_refmod_entries(&intent["movieApproval"])? {
-            if !entries.is_empty() {
-                let result = get(&client()?, &base, "dasiwa/refmods").await;
-                let compatible = result.as_ref().ok().and_then(Value::as_array).is_some_and(|rows| {
-                    entries.iter().all(|(name, kinds)| {
-                        rows.iter().any(|row| row["name"].as_str() == Some(name.as_str()) && &row["kinds"] == *kinds)
-                    })
-                });
-                if !compatible {
-                    crate::logs::push(crate::logs::Source::Deas, "WARN: Movie Maker Director refused changed or unreadable RefMod entries during prepare");
-                    return Err(MOVIE_REFMOD_ERROR.into());
-                }
+        if intent["movieApproval"]["refmods"].as_array().is_some_and(|rows| !rows.is_empty()) {
+            if let Err(error) = check_movie_refmod_library(&client()?, &base, &intent["movieApproval"]).await {
+                crate::logs::push(crate::logs::Source::Deas, "WARN: Movie Maker Director refused changed or unreadable RefMod entries during prepare");
+                return Err(error);
             }
         }
         // The full-path intent/graph an automatic activation replaced (restored below when the
@@ -4455,8 +4481,18 @@ impl Jobs {
         }
         // Connect before POST so this client's progress/preview frames are not missed.
         watch(&job.plan.base, &job.client_id, job.live.clone()).await;
-        // The observer connection yields: never submit a declaration invalidated during that gap.
-        if let Err(error) = job.plan.local_models.validate() {
+        // Re-read the exact kinds after the observer connection and before the prompt POST.
+        let mut dispatch_check = Ok(());
+        if job.plan.intent["movieApproval"]["refmods"].as_array().is_some_and(|rows| !rows.is_empty()) {
+            dispatch_check = check_movie_refmod_library(&client, &job.plan.base, &job.plan.intent["movieApproval"]).await;
+            if dispatch_check.is_err() {
+                crate::logs::push(crate::logs::Source::Deas, &format!("WARN: Movie Maker Director refused changed or unreadable RefMod entries during dispatch for plan {plan_id}"));
+            } else if self.lock()?.stop_requested {
+                dispatch_check = Err("Workbench preparation discarded by Stop".into());
+            }
+        }
+        // The observer and library check yield. Revalidate owned model files after both.
+        if let Err(error) = dispatch_check.and_then(|()| job.plan.local_models.validate()) {
             job.state = "failed";
             job.error = Some(error.clone());
             job.submitting = false;

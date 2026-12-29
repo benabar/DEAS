@@ -1303,7 +1303,7 @@ test.each([['a single scene', nextShot, 'video-generation'], ['the music track',
   expect(runWorkbenchJob).toHaveBeenCalledTimes(3);
 }, 30000);
 
-test('Movie Maker approves authored dialogue and sends the reordered screenplay through both Director steps', async () => {
+test('Movie Maker approves authored dialogue and sends the reordered screenplay with the active stack RefMods', async () => {
   const { props, view } = await videoWorkbench();
   view.unmount();
   const invokeBase=vi.mocked(invoke).getMockImplementation()!;
@@ -1312,25 +1312,23 @@ test('Movie Maker approves authored dialogue and sends the reordered screenplay 
     if(command==='native_movie_keep_draft'||command==='native_movie_save')return 'movie-director';
     return invokeBase(command,args);
   });
-  const anna={ id:'actor-anna', name:'Anna', refmods:['fixture-anna'] }, ben={ id:'actor-ben', name:'Ben' }, clara={id:'actor-clara',name:'Clara',refmods:['fixture-clara']};
-  const photos=[{ path:'/fixture/anna.png', media:'image' as const, characterId:anna.id },
-    { path:'/fixture/ben.png', media:'image' as const, characterId:ben.id },
-    { path:'/fixture/clara.png', media:'image' as const, characterId:clara.id }];
-  const voices=[{ path:'/fixture/anna.wav', media:'audio' as const, characterId:anna.id },
-    { path:'/fixture/ben.wav', media:'audio' as const, characterId:ben.id }];
-  let draft=applyPlan(setBrief(newMovie('movie-director', 'Conversation'), {story:'Two people greet each other.'}), {
-    lore:'A street at dusk.', segments:[
-      {title:'First take',prompt:'Anna and Ben meet on the street.',dialogue:[],continuous:false,seconds:5},
-      {title:'Second take',prompt:'They pause under a lamp.',dialogue:[],continuous:false,seconds:4},
-    ],
+  const cast=['Ben','Elena','Testa'].map(name=>({id:name.toLowerCase(),name,refmods:[`fixture-${name.toLowerCase()}`]}));
+  const voices=cast.map(person=>({path:`/fixture/${person.id}.wav`,media:'audio' as const,characterId:person.id}));
+  const cases=[
+    { id:'seg-1', people:[cast[0]], prompt:'A performer waits at the corner.' },
+    { id:'seg-2', people:[cast[1]], prompt:'A performer watches the street.' },
+    { id:'seg-3', people:cast.slice(0,2), prompt:'Two performers meet on the street.' },
+    { id:'seg-4', people:cast, prompt:'The group pauses under a lamp.' },
+  ];
+  let draft=applyPlan(setBrief(newMovie('movie-director', 'Conversation'), {story:'The cast meets at dusk.'}), {
+    lore:'A street at dusk.', segments:cases.map(({prompt},index)=>({title:`Take ${index+1}`,prompt,dialogue:[],continuous:false,seconds:5})),
   });
-  const imageAndVoice=[...photos,...voices];
-  draft={...draft,cast:[anna,ben,clara],media:imageAndVoice,refmods:[
-    { name:'fixture-anna', strength:0.8, description:'Anna identity', kinds:['image','image'] },
-    { name:'fixture-clara', strength:1, description:'Clara identity', kinds:['image'] },
-  ]};
-  for(const id of ['seg-1','seg-2']){
-    draft=setSceneInputs(draft,id,{refs:imageAndVoice.filter(file=>id==='seg-1'||file.characterId!==clara.id).map(file=>({path:file.path,media:file.media,mediaMode:'video',second:0,strength:1,...(file.media==='audio'?{trimStart:0,trimEnd:3}:{})}))});
+  draft={...draft,cast,media:voices,refmods:cast.map(person=>({
+    name:person.refmods[0],strength:1,description:`${person.name} identity`,kinds:['video'],
+  }))};
+  for(const {id,people} of cases){
+    draft=setSceneInputs(draft,id,{refs:voices.filter(file=>people.some(person=>person.id===file.characterId))
+      .map(({path,media})=>({path,media,mediaMode:'video',second:0,strength:1,trimStart:0,trimEnd:3}))});
   }
   localStorage.setItem('deas.pref.wizards.movie.draft',JSON.stringify({movie:draft,dirty:false}));
   localStorage.setItem('deas.pref.wizards.movie.kind',JSON.stringify({id:draft.id,kind:'film'}));
@@ -1352,23 +1350,23 @@ test('Movie Maker approves authored dialogue and sends the reordered screenplay 
   const click=(selector:string)=>fireEvent.click(document.querySelector(selector)!);
   const el=<T extends HTMLElement>(selector:string)=>document.querySelector<T>(selector)!;
   await waitFor(()=>expect(el('[data-movie-scene-card="seg-1"]')).toBeTruthy());
-  for(const id of ['seg-1','seg-2']){
+  for(const {id,people} of cases){
     click(`[data-movie-scene-card="${id}"]`);
     click('[data-movie-scripted]');
-    if(id==='seg-2'){
+    if(id==='seg-4'){
       click('[data-movie-script-shot-add]');
       const secondShot=document.querySelectorAll('[data-movie-script-shot]')[1];
       fireEvent.change(secondShot.querySelector('[data-movie-script-shot-time]')!,{target:{value:'1.375'}});
-      fireEvent.change(secondShot.querySelector('[data-movie-script-shot-action]')!,{target:{value:'Anna turns toward the lamp.'}});
+      fireEvent.change(secondShot.querySelector('[data-movie-script-shot-action]')!,{target:{value:'A performer turns toward the lamp.'}});
     }
-    click('[data-movie-script-add]');
-    click('[data-movie-script-add]');
+    for(const _ of people)click('[data-movie-script-add]');
     const rows=[...document.querySelectorAll('[data-movie-script-line]')];
     for(const [index,row] of rows.entries()){
-      fireEvent.change(row.querySelector('[data-movie-script-speaker]')!,{target:{value:index?ben.id:anna.id}});
+      const person=people[index];
+      fireEvent.change(row.querySelector('[data-movie-script-speaker]')!,{target:{value:person.id}});
       fireEvent.change(row.querySelector('[data-movie-script-language]')!,{target:{value:'French'}});
-      fireEvent.change(row.querySelector('[data-movie-script-words]')!,{target:{value:index?'Bonsoir, Anna.':'Bonsoir, Ben.'}});
-      if(id==='seg-2'&&index===0){
+      fireEvent.change(row.querySelector('[data-movie-script-words]')!,{target:{value:`Bonsoir de ${person.name}.`}});
+      if(id==='seg-4'&&index===0){
         const shot=row.querySelector<HTMLSelectElement>('[data-movie-script-line-shot]')!;
         fireEvent.change(shot,{target:{value:shot.options[1].value}});
       }
@@ -1378,31 +1376,37 @@ test('Movie Maker approves authored dialogue and sends the reordered screenplay 
     expect(el<HTMLButtonElement>('[data-movie-scene-forge]').disabled).toBe(true);
     expect(el<HTMLButtonElement>('[data-movie-scene-rewrite]').disabled).toBe(true);
   }
-  fireEvent.change(el('[data-movie-transition="seg-2"]'),{target:{value:'seamless'}});
-  const previews=['seg-1','seg-2'].map(id=>{
+  fireEvent.change(el('[data-movie-transition="seg-4"]'),{target:{value:'seamless'}});
+  const previews=cases.map(({id})=>{
     click(`[data-movie-scene-card="${id}"]`);
     return el<HTMLTextAreaElement>('[data-movie-final-director]').value;
   });
-  click('[data-movie-scene-card="seg-1"]');
-  click('[data-movie-shot-make]');
-  await waitFor(()=>expect(runWorkbenchJob).toHaveBeenCalledTimes(2),{timeout:10000});
+  for(const [index,{id}] of cases.slice(0,3).entries()){
+    click(`[data-movie-scene-card="${id}"]`);
+    click('[data-movie-shot-make]');
+    if(index<2)await waitFor(()=>expect(el('[data-movie-shot-video]')).toBeTruthy(),{timeout:10000});
+  }
+  await waitFor(()=>expect(runWorkbenchJob).toHaveBeenCalledTimes(4),{timeout:12000});
   const sent=vi.mocked(runWorkbenchJob).mock.calls.map(call=>call[1] as unknown as VideoIntentV1);
   expect(sent.map(intent=>intent.positivePrompt)).toEqual(previews);
-  const [first,second]=sent;
-  for(const [index,intent] of [first,second].entries()){
+  for(const [index,intent] of sent.entries()){
     if(intent.family!=='minimax-h3')throw new Error('Expected H3');
+    const {people}=cases[index];
     expect(intent.movieApproval?.prompt).toBe(intent.positivePrompt);
-    expect(intent.movieApproval?.refmods).toEqual([{slot:1,name:'fixture-anna',strength:0.8,description:'Anna identity'},
-      ...(index===0?[{slot:2,name:'fixture-clara',strength:1,description:'Clara identity'}]:[])]);
-    expect(intent.movieApproval?.refmodKinds).toEqual([['image','image'],...(index===0?[['image']]:[])]);
-    expect(intent.h3.media?.map(item=>item.file)).toEqual(['deas-inputs/anna.png','deas-inputs/ben.png','deas-inputs/clara.png','deas-inputs/anna.wav','deas-inputs/ben.wav']);
+    expect(intent.movieApproval?.refmods).toEqual(people.map((person,n)=>({
+      slot:n+1,name:person.refmods[0],strength:1,description:`${person.name} identity`,
+    })));
+    expect(intent.movieApproval?.refmodKinds).toEqual(people.map(()=>['video']));
+    expect(intent.h3.media?.map(item=>item.file)).toEqual((index<2?people:cast).map(person=>`deas-inputs/${person.id}.wav`));
+    for(const person of people)expect(intent.positivePrompt.split(`Bonsoir de ${person.name}.`)).toHaveLength(2);
+    for(const person of cast.filter(person=>!people.includes(person)))expect(intent.positivePrompt).not.toContain(person.name);
   }
-  expect(first.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S1)');
-  expect(second.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S2)');
-  expect(second.positivePrompt).toMatch(/\[Shot 1\][^\n]+Bonsoir, Anna\./);
-  expect(second.positivePrompt).toMatch(/\[Shot 2\] At 00:01\.375[^\n]+Bonsoir, Ben\./);
-  expect(second.positivePrompt).not.toContain('Clara');
-  expect(submittedContinuity(1)).toMatchObject({sourceId:'take1',action:second.positivePrompt,useReferences:true});
+  const [, , pair, trio]=sent;
+  expect(pair.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S1)');
+  expect(trio.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S3)');
+  expect(trio.positivePrompt).toMatch(/\[Shot 1\][^\n]+Bonsoir de Elena\.[^\n]+Bonsoir de Testa\./);
+  expect(trio.positivePrompt).toMatch(/\[Shot 2\] At 00:01\.375[^\n]+Bonsoir de Ben\./);
+  expect(submittedContinuity(3)).toMatchObject({sourceId:'take1',action:trio.positivePrompt,useReferences:true});
   const capture=(globalThis as {process?:{env:Record<string,string|undefined>}}).process?.env.DEAS_MOVIE_DIRECTOR_UI_CAPTURE;
   if(capture){
     const nodeFs='node:fs';

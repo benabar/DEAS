@@ -2419,9 +2419,15 @@ pub(crate) async fn capture_h3_prompt_post(intent: Value) -> Value {
     let info = h3_regenerate_prepare_nodes(&intent);
     let refmods: Vec<_> = approved_refmod_entries(&intent["movieApproval"]).unwrap().into_iter()
         .flatten().map(|(name, kinds)| json!({"name":name,"kinds":kinds})).collect();
+    let expects_library = !refmods.is_empty();
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let backend_reads = reads.clone();
     let (sent, mut received) = unbounded_channel();
     let (base, task) = server(move |path, body| match path.as_str() {
-        "GET /comfy/dasiwa/refmods HTTP/1.1" => (200, json!(refmods).to_string()),
+        "GET /comfy/dasiwa/refmods HTTP/1.1" => {
+            backend_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (200, json!(refmods).to_string())
+        }
         "GET /comfy/object_info HTTP/1.1" => (200, info.to_string()),
         "POST /comfy/prompt HTTP/1.1" => {
             sent.send(body).unwrap();
@@ -2452,6 +2458,7 @@ pub(crate) async fn capture_h3_prompt_post(intent: Value) -> Value {
         matches!(received.try_recv(), Err(TryRecvError::Empty)),
         "only one authorized POST"
     );
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), if expects_library { 2 } else { 0 });
     task.abort();
     captured
 }
@@ -10123,7 +10130,11 @@ async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering
             let mut altered = intent.clone();
             altered["movieApproval"]["refmodKinds"][0] = json!(["image","audio"]);
             assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
-            altered["movieApproval"]["refmodKinds"][0] = json!(vec!["image"; 9]);
+            altered["movieApproval"]["refmodKinds"][0] = json!(["latent"]);
+            assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
+            altered["movieApproval"]["refmodKinds"][0] = json!(vec!["video"; 4]);
+            assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
+            altered["movieApproval"]["refmodKinds"][0] = json!(vec!["image"; 10]);
             assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
             altered["movieApproval"].as_object_mut().unwrap().remove("refmodKinds");
             assert!(compile(&altered).unwrap_err().contains("RefMod entries"));
@@ -10133,7 +10144,13 @@ async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering
         let actual: Vec<_> = timeline["refmods"].as_array().into_iter().flatten().map(|r| &r["name"]).collect();
         let expected: Vec<_> = mods.as_array().unwrap().iter().map(|r| &r["name"]).collect();
         assert_eq!(actual, expected);
-        assert_eq!(post["prompt"]["D"]["inputs"]["prompt"], approved);
+        assert_eq!(
+            post["prompt"]["D"]["inputs"]["prompt"].as_str().unwrap().as_bytes(),
+            approved.as_str().unwrap().as_bytes()
+        );
+        if let Some(action) = timeline["continuity"]["continuation_prompt"].as_str() {
+            assert_eq!(action.as_bytes(), approved.as_str().unwrap().as_bytes());
+        }
         println!("MOVIE_UI_DIRECTOR_CAPTURE {}", json!({"step":index,"director":post["prompt"]["D"]}));
     }
 }
@@ -10141,20 +10158,85 @@ async fn movie_director_accepts_unchanged_approved_intents_and_refuses_tampering
 
 #[tokio::test]
 async fn movie_director_refuses_changed_refmod_members_before_post() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     let mut intent = crate::jobs_video::tests::h3();
     let prompt = "subject_definitions:\n<RefMod 1> shows the character.";
     let media = json!([{"type":"image","file":"deas-inputs/mara.png","slot":0}]);
     let mods = json!([{"slot":1,"name":"fixture-mara","strength":0.8}]);
+    let kinds = json!(["image", "video"]);
     intent["positivePrompt"] = json!(prompt);
     intent["h3"]["mode"] = json!("REF2VA");
     intent["h3"]["references"] = json!([]);
     intent["h3"]["media"] = media.clone();
     intent["h3"]["refmods"] = mods.clone();
-    intent["movieApproval"] = json!({"prompt":prompt,"media":media,"refmods":mods,"refmodKinds":[["image","image"]]});
-    let (base, task) = server(|path, _| {
-        assert_eq!(path, "GET /comfy/dasiwa/refmods HTTP/1.1");
-        (200, json!([{"name":"fixture-mara","kinds":["image","audio"]}]).to_string())
-    }).await;
-    assert_eq!(Jobs::default().prepare(base, intent).await.unwrap_err(), MOVIE_REFMOD_ERROR);
-    task.abort();
+    intent["movieApproval"] = json!({"prompt":prompt,"media":media,"refmods":mods,"refmodKinds":[kinds]});
+    for (reject_dispatch, changed) in [
+        (false, json!(["image", "audio"])),
+        (false, json!(["image", "latent"])),
+        (true, json!(["video", "image"])),
+        (true, json!(["image"])),
+        (true, json!(null)),
+    ] {
+        let _gate = crate::resources::fence_test_gate();
+        let info = h3_regenerate_prepare_nodes(&intent);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let posts = Arc::new(AtomicUsize::new(0));
+        let (backend_reads, backend_posts) = (reads.clone(), posts.clone());
+        let approved = kinds.clone();
+        let (base, task) = server(move |path, _| match path.as_str() {
+            "GET /comfy/dasiwa/refmods HTTP/1.1" => {
+                let read = backend_reads.fetch_add(1, Ordering::SeqCst);
+                let current = if reject_dispatch && read == 0 { &approved } else { &changed };
+                let rows = if current.is_null() { json!([]) } else { json!([{"name":"fixture-mara","kinds":current}]) };
+                (200, rows.to_string())
+            }
+            "GET /comfy/object_info HTTP/1.1" => (200, info.to_string()),
+            "POST /comfy/prompt HTTP/1.1" => {
+                backend_posts.fetch_add(1, Ordering::SeqCst);
+                (200, json!({"prompt_id":PROMPT_ID,"number":0,"node_errors":{}}).to_string())
+            }
+            _ => panic!("unexpected fixture request: {path}"),
+        }).await;
+        let jobs = Jobs::default();
+        let prepare = jobs.prepare(base, intent.clone()).await;
+        let error = if reject_dispatch {
+            let plan = prepare.expect("approve the original ordered list during preparation");
+            let id = plan["id"].as_str().unwrap().to_owned();
+            let error = jobs.submit(id.clone(), true).await.unwrap_err();
+            assert!(jobs.submit(id, true).await.unwrap_err().contains("already submitted"));
+            error
+        } else {
+            prepare.unwrap_err()
+        };
+        assert_eq!(error, MOVIE_REFMOD_ERROR);
+        assert_eq!(reads.load(Ordering::SeqCst), if reject_dispatch { 2 } else { 1 });
+        assert_eq!(posts.load(Ordering::SeqCst), 0);
+        task.abort();
+    }
+}
+
+#[test]
+fn movie_director_native_refmod_budget_matches_frontend_cases() {
+    let cases: Value = serde_json::from_str(include_str!("../../tests/fixtures/movie_refmod_budget.json")).unwrap();
+    for case in cases.as_array().unwrap() {
+        let media: Vec<_> = ["image", "video", "audio"].iter().zip(case["media"].as_array().unwrap())
+            .flat_map(|(kind, count)| (0..count.as_u64().unwrap()).map(move |slot| {
+                let mut row = json!({"type":kind,"file":format!("deas-inputs/{kind}-{slot}.bin"),"slot":slot});
+                if *kind != "image" {
+                    row["trimStart"] = json!(0);
+                    row["trimEnd"] = json!(if *kind == "video" { 15 } else { 3 });
+                }
+                if *kind == "video" {
+                    row["mediaMode"] = json!("video");
+                }
+                row
+            })).collect();
+        let rows: Vec<_> = case["bundles"].as_array().unwrap().iter().enumerate()
+            .map(|(index, _)| json!({"name":format!("fixture-{index}"),"slot":index+1,"strength":1}))
+            .collect();
+        let approval = json!({"media":media,"refmods":rows,"refmodKinds":case["bundles"]});
+        assert_eq!(approved_refmod_entries(&approval).is_ok(), case["accepted"] == true, "{}", case["case"]);
+        assert!(crate::jobs_video::validate_h3_media(&approval["media"], true, false).is_ok(), "{}", case["case"]);
+    }
 }

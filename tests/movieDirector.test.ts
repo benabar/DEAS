@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { movieDirectorTake } from '../src/lib/movieDirector.ts';
+import type { WizardVideoRef } from '../src/lib/wizards.ts';
 import { addScene, lockMovieLine, manifestProblem, newMovie, reviseItem, type MovieManifest, setMovieRefmods, setSceneInputs } from '../src/lib/movieManifest.ts';
 import { chainHandoff, chainOf } from '../src/lib/movieChainRun.ts';
 import { shotHandoff } from '../src/lib/movieSegments.ts';
@@ -139,7 +142,7 @@ test('RefMod membership is scoped per take and expanded member budgets fail clos
   assert.deepEqual(chain.handoff.directorTakes!.map(take => take?.refmods.map(row => row.name)),
     [['mara-identity'], ['mara-identity', 'theo-identity']]);
   const incompatible = { ...set, refmods: [set.refmods[0], { ...mod, kinds: ['image', 'audio'] }] };
-  assert.match(JSON.stringify(prepare(incompatible)), /require image entries/);
+  assert.match(JSON.stringify(prepare(incompatible)), /require native image or video entries/);
   const over = { ...set, refmods: [set.refmods[0], { ...mod, kinds: Array(8).fill('image') }] };
   assert.match(JSON.stringify(prepare(over)), /reference budget including RefMods/);
   const mods = Array.from({ length: 9 }, (_, n) => ({ ...mod, name: `test-${n}` }));
@@ -180,4 +183,60 @@ test('a seamless chain refuses conflicting trims of the same reference file', ()
   });
   const c = chainOf(changed, 'seg-1')!;
   assert.match(JSON.stringify(chainHandoff(changed, c.chain, c.index, model, true, path => path)), /same trim throughout a seamless chain/);
+});
+
+test('native visual RefMod count and kind cases agree with the shared Rust fixtures', () => {
+  const cases: { case: string; media: number[]; bundles: string[][]; accepted: boolean }[] =
+    JSON.parse(readFileSync(new URL('./fixtures/movie_refmod_budget.json', import.meta.url), 'utf8'));
+  for (const fixture of cases) {
+    const film = addScene(newMovie('budget', fixture.case), 5);
+    const base = film.items.find(item => item.id === 'seg-1')!;
+    const cast = fixture.bundles.map((_, n) => ({ id: `person-${n}`, name: `Cast ${n}`, refmods: [`fixture-${n}`] }));
+    const mods = fixture.bundles.map((kinds, n) => ({ name: `fixture-${n}`, kinds, strength: 1, description: '' }));
+    const kinds = ['image', 'video', 'audio'] as const;
+    const refs: WizardVideoRef[] = kinds.flatMap((media, i) => Array.from({ length: fixture.media[i] }, (_, n) => ({
+      path: `/fixture/${media}-${n}`, name: `${media}-${n}`, src: '', media, mediaMode: 'video' as const, second: 0, strength: 1,
+      ...(media !== 'image' ? { trimStart: 0, trimEnd: media === 'video' ? 15 : 3 } : {}),
+    })));
+    const scene = { ...base, scripted: true as const, scriptShots: [
+      { id: 'opening', at: 0, action: 'The performers wait.', characters: cast.map(person => person.id) },
+    ] };
+    const prepare = () => movieDirectorTake({ ...film, cast }, scene, [scene], refs, mods, 5);
+    if (fixture.accepted) {
+      const prepared = prepare()!;
+      assert.deepEqual(prepared.refmodKinds, fixture.bundles, fixture.case);
+      assert.equal(prepared.media.length, fixture.media.reduce((a, b) => a + b), fixture.case);
+    } else assert.throws(prepare, /RefMod/, fixture.case);
+  }
+});
+
+test('each Ben, Elena and Testa stack contributes one video member only when its identity is present', () => {
+  const names = ['Ben', 'Elena', 'Testa'];
+  const cast = names.map(name => ({ id: name.toLowerCase(), name, refmods: [`fixture-${name.toLowerCase()}`] }));
+  const refmods = cast.map(person => ({ name: person.refmods[0], kinds: ['video'], strength: 1, description: '' }));
+  const media = cast.map(person => ({ path: `/fixture/${person.id}.wav`, media: 'audio' as const, characterId: person.id }));
+  for (const active of [['Ben'], ['Elena'], ['Ben', 'Elena'], names]) {
+    const base = { ...addScene(newMovie('stack-identity', 'Conversation'), 5), media, cast, refmods };
+    const speakers = cast.filter(person => active.includes(person.name)).reverse();
+    const lines = speakers.map(person => ({ id: `line-${person.id}`, characterId: person.id, speaker: person.name,
+      line: `Bonjour de ${person.name}.`, language: 'French', locked: true as const }));
+    const film = setSceneInputs(reviseItem(base, 'seg-1', { scripted: true, text: 'They greet each other.', dialogue: lines }), 'seg-1', {
+      refs: media.filter(file => speakers.some(person => person.id === file.characterId)).map(file => ({
+        ...file, characterId: undefined, mediaMode: 'video', second: 0, strength: 1, trimStart: 0, trimEnd: 3,
+      })).map(({ characterId: _owner, ...ref }) => ref),
+    });
+    const result = prepare(film);
+    assert.ok('handoff' in result, JSON.stringify(result));
+    const take = result.handoff.directorTakes![0]!;
+    assert.deepEqual(take.refmods.map(row => row.name), active.map(name => `fixture-${name.toLowerCase()}`));
+    assert.deepEqual(take.refmodKinds, active.map(() => ['video']));
+    assert.equal(take.media.length, active.length, 'only standalone voice files occupy timeline lanes');
+    assert.ok(take.media.every(ref => ref.type === 'audio'));
+    for (const [subject, name] of active.entries()) {
+      assert.match(take.prompt, new RegExp(`<Subject ${subject+1}> is ${name}, with the appearance in <RefMod ${subject+1}>`));
+      assert.ok(take.prompt.includes(`<Subject ${subject+1}> (S${active.length-subject}) says`));
+    }
+    for (const line of lines) assert.equal(take.prompt.split(line.line).length - 1, 1);
+    for (const name of names.filter(name => !active.includes(name))) assert.ok(!take.prompt.includes(name));
+  }
 });

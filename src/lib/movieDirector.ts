@@ -71,17 +71,22 @@ export function movieDirectorTake(
   require((mods ?? []).every(mod => modOwners.has(mod.name)), 'Associate each RefMod with a permanent character identity.');
   const selectedMods = (mods ?? []).filter(mod => active.has(modOwners.get(mod.name)!));
   require(selectedMods.length <= MOVIE_LIMITS.refmods, 'This take has more than eight applicable RefMods.');
+  const latentCounts = { image: 0, video: 0 };
   const refmodKinds = selectedMods.map(mod => {
     require(mod.kinds?.length, 'Read the RefMod library to verify the entries in each selected bundle.');
-    require(mod.kinds?.every(kind => kind === 'image'), 'Character RefMods require image entries. Use separate voice files and video guides for other media.');
-    return mod.kinds!;
+    for (const kind of mod.kinds!) {
+      if (kind !== 'image' && kind !== 'video') {
+        throw new Error('Character RefMods require native image or video entries. Use separate voice files for dialogue.');
+      }
+      latentCounts[kind]++;
+    }
+    return [...mod.kinds!];
   });
   const refmods = selectedMods.map((mod, n) => {
     require(directorText(mod.description), 'Remove technical labels from RefMod descriptions.');
     const description = mod.description.trim();
     return { slot: n + 1, name: mod.name, strength: mod.strength, ...(description ? { description } : {}) };
   });
-  const members = refmodKinds.flat().length;
   const media: DirectorBinding[] = [];
   const labels = new Map<string, string>();
   const numbers = { image: 0, video: 0, audio: 0 };
@@ -101,8 +106,10 @@ export function movieDirectorTake(
     } else media.push({ type, path, slot });
   }
   require(numbers.image <= 9 && numbers.video <= 3 && numbers.audio <= 3 && media.length <= 12, 'This take exceeds the H3 reference count.');
-  require(numbers.image + members <= 9 && media.length + members <= 12, 'This take exceeds the H3 reference budget including RefMods.');
-  require(numbers.image + numbers.video + refmods.length > 0, 'Add a picture or video reference to this H3 take.');
+  // DaSiWa labels each pre-encoded member once in its native lane. File trim limits apply only to ordinary media.
+  require(numbers.image + latentCounts.image <= 9 && numbers.video + latentCounts.video <= 3 &&
+    media.length + latentCounts.image + latentCounts.video <= 12, 'This take exceeds the H3 reference budget including RefMods.');
+  require(numbers.image + numbers.video + latentCounts.image + latentCounts.video > 0, 'Add a picture or video reference to this H3 take.');
   require(totals.audio <= 15 && totals.video <= 15, 'Each audio and video lane can carry up to 15 seconds of references.');
   const seconds = scene.seconds ?? 0;
   require(seconds >= 2 && seconds <= 15, 'The structured H3 take must fit the 2–15 second frame budget.');
@@ -123,7 +130,7 @@ export function movieDirectorTake(
     const pictures = activeRefs.filter(ref => ref.media !== 'audio' && owners.get(ref.path) === id).map(ref => labels.get(ref.path));
     const aliases = refmods.filter(mod => modOwners.get(mod.name) === id).map(mod => `<RefMod ${mod.slot}>`);
     const appearance = [...pictures, ...aliases];
-    require(appearance.length, 'Give every on-screen character an associated visual reference or image RefMod.');
+    require(appearance.length, 'Give every on-screen character an associated visual reference or visual RefMod.');
     return `${subject(id)} is ${cast.get(id)}, with the appearance in ${appearance.join(' and ')}.`;
   });
   const retention = actors.map(id => `${subject(id)}: partially_preserved - keep the character identity consistent.`);
