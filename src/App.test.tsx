@@ -65,7 +65,7 @@ test('footer version opens Backend and requests consent without starting an upda
  localStorage.setItem(LOCALE_STORAGE_KEY,'en');
  render(<I18nProvider><App/></I18nProvider>);
  fireEvent.click(screen.getByRole('tab',{name:'Studio'}));
- fireEvent.click(screen.getByRole('button',{name:/DEAS v/}));
+ fireEvent.click(screen.getByRole('button',{name:/DEAS v0\.4\.37-ben\.1/}));
  expect(screen.getByRole('tab',{name:'Backend',selected:true})).toBeTruthy();
  expect(screen.getByRole('alertdialog').textContent).toContain('Update DEAS?');
  expect(vi.mocked(invoke).mock.calls.some(([c])=>c==='native_app_update'||c==='native_install_update')).toBe(false);

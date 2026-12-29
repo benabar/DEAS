@@ -168,7 +168,8 @@ export function AiOSetup({ experience='advanced',onExperience,experienceLocked,b
  const updating=useRef(false);const [updates,setUpdates]=useState(0);
  const [available,setAvailable]=useState<{app:string|null;comfy:boolean;nodepack:boolean;appSelfUpdate?:boolean;appRestartPrompt?:boolean}|null>(null);
  // Windows/AppImage cannot replace the running binary: the app step becomes a manual download (issue #43).
- const manualApp=available?.appSelfUpdate===false;const [manualAppTag,setManualAppTag]=useState('');
+ // Before the native update check finishes, a private display label already means no application replacement.
+ const manualApp=available?.appSelfUpdate===false||(!available&&__APP_VERSION__.includes('-ben.'));const [manualAppTag,setManualAppTag]=useState('');
  const [confirmUpgrade,setConfirmUpgrade]=useState(false);
  // What the confirmed Update changes; the PyTorch choice is checked natively each time the dialog opens.
  const [confirmPrevious,setConfirmPrevious]=useState(false);const [previousCore,setPreviousCore]=useState<ComfyPrevious|'checking'|null>(null);const [previousError,setPreviousError]=useState('');

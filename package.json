@@ -2,6 +2,7 @@
   "name": "deas",
   "private": true,
   "version": "0.4.37",
+  "buildLabel": "0.4.37-ben.1",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {

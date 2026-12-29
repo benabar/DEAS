@@ -529,13 +529,24 @@ fn self_update_support_matches_the_replacement_platform() {
     if std::env::var_os("APPIMAGE").is_none() && std::env::var_os("APPDIR").is_none() {
         assert_eq!(
             self_update_supported(),
-            cfg!(all(target_os = "linux", target_arch = "x86_64"))
-                || cfg!(all(
-                    windows,
-                    any(target_arch = "x86_64", target_arch = "aarch64")
-                ))
+            custom_build_label().is_none()
+                && (cfg!(all(target_os = "linux", target_arch = "x86_64"))
+                    || cfg!(all(
+                        windows,
+                        any(target_arch = "x86_64", target_arch = "aarch64")
+                    )))
         );
     }
+}
+
+#[tokio::test]
+async fn private_build_refuses_the_official_app_updater_before_network_access() {
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.4.37");
+    assert_eq!(custom_build_label().as_deref(), Some("0.4.37-ben.1"));
+    assert!(!self_update_supported());
+    let refused = run(true, &crate::auth::AuthState::default()).await.unwrap_err();
+    assert!(refused.contains("private build 0.4.37-ben.1"));
+    assert!(refused.contains("ComfyUI and node-pack updates are unaffected"));
 }
 
 #[tokio::test]
