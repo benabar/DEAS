@@ -741,9 +741,20 @@ impl Drop for Active {
         UPDATING.store(false, Ordering::Release);
     }
 }
+/// The user-specific build label is display-only, never an input to the
+/// three-number native release comparator.
+fn custom_build_label() -> Option<String> {
+    let package: serde_json::Value = serde_json::from_str(include_str!("../../package.json")).ok()?;
+    let label = package.get("buildLabel")?.as_str()?;
+    (label != env!("CARGO_PKG_VERSION") && !label.is_empty()).then(|| label.to_owned())
+}
+
 async fn run(confirmed: bool, _auth: &crate::auth::AuthState) -> Result<bool, String> {
     if !confirmed {
         return Err("Explicit application-update confirmation is required".into());
+    }
+    if let Some(label) = custom_build_label() {
+        return Err(format!("Application self-update is disabled for private build {label}. Update this build from its own source; ComfyUI and node-pack updates are unaffected."));
     }
     if UPDATING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -790,6 +801,9 @@ pub fn cleanup_previous_update() {
 /// AppImage) or the Windows x86_64/ARM64 exe (rename swap). The update dialog skips the app step
 /// where this is false instead of failing "Everything".
 pub(crate) fn self_update_supported() -> bool {
+    if custom_build_label().is_some() {
+        return false;
+    }
     cfg!(all(
         windows,
         any(target_arch = "x86_64", target_arch = "aarch64")
@@ -944,6 +958,11 @@ fn read_version(path: Option<&std::path::Path>, running: &str) -> String {
 
 #[tauri::command]
 pub fn native_installed_app_version(app: tauri::AppHandle) -> AppVersion {
+    if let Some(label) = custom_build_label() {
+        // Private builds never replace their binary in place and an older
+        // official update record cannot describe this installed executable.
+        return AppVersion { running: label.clone(), installed: label };
+    }
     let running = env!("CARGO_PKG_VERSION").to_string();
     let installed = read_version(version_file(&app).as_deref(), &running);
     AppVersion { running, installed }

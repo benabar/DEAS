@@ -389,22 +389,23 @@ describe('AiO integration — mock installation/IPC fixtures only',()=>{
   expect((await choose('PyTorch only')).closest('label')!.textContent).toContain('Already on the newest');
   expect(updates()).toEqual([]);
  });
- it('skips the app step where self-update is unsupported and still updates the backend (issue #43)',async()=>{
+ it('private build never invites replacement with an official release and Everything still updates the backend',async()=>{
   await installFixture('succeeded',()=>({app:'v9.9.9',comfy:true,nodepack:false,appSelfUpdate:false}));
   const base=vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async(command,args)=>command==='native_app_update'?Promise.reject(new Error('must not run')):command==='native_open_releases'?undefined:command==='native_torch_update_check'?{from:[],to:null,blocked:null}:command==='native_install_update'?{state:'succeeded',stepId:null,logs:[],error:null}:base(command,args));
   fireEvent.click(screen.getByRole('tab',{name:'Backend'}));
   await waitFor(()=>expect((screen.getByRole('button',{name:'Upgrade'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'Upgrade'}));
-  const app=await screen.findByRole('radio',{name:/^DEAS app only/}) as HTMLInputElement;
-  expect(app.disabled).toBe(true);expect(app.closest('label')!.textContent).toContain('Self-update is not supported');
-  expect(screen.getByRole('alertdialog').textContent).toContain('DEAS v9.9.9 is available');
+  expect(screen.queryByRole('radio',{name:/^DEAS app only/})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Open releases page'})).toBeNull();
+  expect(screen.getByRole('alertdialog').textContent).not.toContain('DEAS v9.9.9 is available');
+  expect(screen.getByRole('alertdialog').textContent).toContain('DEAS is not downloaded');
   fireEvent.click(screen.getByRole('button',{name:'Update now'}));
   await waitFor(()=>expect(invoke).toHaveBeenCalledWith('native_install_update',{reinstall:false,confirmed:true}));
   expect(vi.mocked(invoke).mock.calls.some(([c])=>c==='native_app_update')).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(await screen.findByRole('button',{name:'Open releases page'}));
-  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('native_open_releases'));
+  expect(screen.queryByRole('button',{name:'Open releases page'})).toBeNull();
+  expect(vi.mocked(invoke).mock.calls.some(([c])=>c==='native_open_releases')).toBe(false);
  });
  it.each(['later','now'] as const)('asks before restarting into a binary swapped on Windows (%s)',async choice=>{
   await installFixture('succeeded',()=>({app:'v9.9.9',comfy:true,nodepack:false,appSelfUpdate:true,appRestartPrompt:true}));

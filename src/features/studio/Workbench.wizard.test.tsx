@@ -1402,8 +1402,10 @@ test('Movie Maker approves authored dialogue and sends the reordered screenplay 
     for(const person of cast.filter(person=>!people.includes(person)))expect(intent.positivePrompt).not.toContain(person.name);
   }
   const [, , pair, trio]=sent;
-  expect(pair.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S1)');
-  expect(trio.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1> (S3)');
+  expect(pair.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1>.');
+  expect(trio.positivePrompt).toContain('<Audio 1> lends its timbre to <Subject 1>.');
+  expect(pair.positivePrompt).toMatch(/<Subject 1> \(S1\)[^<]*<d>\[French\] Bonsoir de Ben\./);
+  expect(trio.positivePrompt).toMatch(/<Subject 1> \(S3\)[^<]*<d>\[French\] Bonsoir de Ben\./);
   expect(trio.positivePrompt).toMatch(/\[Shot 1\][^\n]+Bonsoir de Elena\.[^\n]+Bonsoir de Testa\./);
   expect(trio.positivePrompt).toMatch(/\[Shot 2\] At 00:01\.375[^\n]+Bonsoir de Ben\./);
   expect(submittedContinuity(3)).toMatchObject({sourceId:'take1',action:trio.positivePrompt,useReferences:true});
@@ -1520,17 +1522,26 @@ test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 sc
   expect(calls).toEqual([...v4.map((_, n) => n), 8]);
   for (const [index, scene] of v4.entries()) {
     click(`[data-movie-scene-card="seg-${index + 1}"]`);
+    const approved = el<HTMLTextAreaElement>('[data-movie-final-director]').value;
+    const raw = v4ForgeText(index);
+    // The local check may complete the closed-lip action before approval, but never changes the spoken words, order or shot plan.
+    expect(approved.match(/<Subject \d+> \(S\d+\)[^<]*<d>[^<]*<\/d>/g)).toEqual(raw.match(/<Subject \d+> \(S\d+\)[^<]*<d>[^<]*<\/d>/g));
+    expect(approved.match(/\[Shot \d+\](?: At \d+:\d+\.\d+)?/g)).toEqual(raw.match(/\[Shot \d+\](?: At \d+:\d+\.\d+)?/g));
+    expect(approved.split('detailed_description:')[0]).toBe(raw.split('detailed_description:')[0]);
+    expect(approved.split('overall_soundscape:')[1]).toBe(raw.split('overall_soundscape:')[1]);
+    expect(approved).toContain('Forge chooses a low camera and a short pause.');
+    if (scene.voices.length) expect(approved).toContain('closes their lips');
     click('[data-movie-shot-prepare]');
-    await waitFor(() => expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(v4ForgeText(index)));
+    await waitFor(() => expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(approved));
     expect(prepared.at(-1)?.run).toBe(false);
-    expect(prepared.at(-1)?.directorTakes?.[0]?.prompt).toBe(v4ForgeText(index));
+    expect(prepared.at(-1)?.directorTakes?.[0]?.prompt).toBe(approved);
     await waitFor(() => expect(el<HTMLButtonElement>('[data-run]').disabled).toBe(false));
     click('[data-run]');
     await waitFor(() => expect(submissions).toHaveLength(index+1));
     const intent = submissions[index];
     if (intent.family !== 'minimax-h3') throw new Error('Expected H3 REF2VA');
     expect(intent.h3.mode).toBe('REF2VA');
-    expect(intent.movieApproval?.prompt).toBe(v4ForgeText(index));
+    expect(intent.movieApproval?.prompt).toBe(approved);
     expect(intent.h3.refmods?.map(row => row.name) ?? []).toEqual(scene.activeCast.map(id => `identity-${id}`));
     expect(intent.movieApproval?.refmodKinds).toEqual(scene.activeCast.map(() => ['video']));
     expect(intent.h3.media?.map(row => row.file)).toEqual([
@@ -1554,7 +1565,7 @@ test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 sc
     expect(el<HTMLButtonElement>('[data-movie-shot-make]').disabled).toBe(true);
     click('[data-movie-shot-prepare]');
     await waitFor(() => expect(prepared).toHaveLength(handoversBeforeTest + 1));
-    await waitFor(() => expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(v4ForgeText(5)));
+    await waitFor(() => expect(el<HTMLTextAreaElement>('[data-run-positive]').value).toBe(JSON.parse(saved).items.find((item: any) => item.id === 'seg-6').text));
     expect(el<HTMLButtonElement>('[data-run]').disabled).toBe(true);
     click('[data-run]');
     expect(submissions).toHaveLength(12);
@@ -1562,7 +1573,7 @@ test('Make the plan writes, saves, retries and sends all twelve cast-bound V4 sc
       name: person.refmods[0], kinds: person.id === 'b' ? ['image'] : ['video'], description: '',
     })));
     click('[data-movie-shot-prepare]');
-    await waitFor(() => expect(document.body.textContent).toContain('Prompt Forge must validate this scene with its current bindings'));
+    await waitFor(() => expect(document.body.textContent).toContain('Validate this scene with its current identity and media bindings'));
     expect(prepared).toHaveLength(handoversBeforeTest + 1);
     expect(submissions).toHaveLength(12);
   } finally {

@@ -168,7 +168,9 @@ export function AiOSetup({ experience='advanced',onExperience,experienceLocked,b
  const updating=useRef(false);const [updates,setUpdates]=useState(0);
  const [available,setAvailable]=useState<{app:string|null;comfy:boolean;nodepack:boolean;appSelfUpdate?:boolean;appRestartPrompt?:boolean}|null>(null);
  // Windows/AppImage cannot replace the running binary: the app step becomes a manual download (issue #43).
- const manualApp=available?.appSelfUpdate===false;const [manualAppTag,setManualAppTag]=useState('');
+ // The private native build advertises self-update=false; its separate label also protects the loading state.
+ const privateApp=__APP_VERSION__.includes('-ben.')&&(!available||available.appSelfUpdate===false);
+ const manualApp=available?.appSelfUpdate===false||privateApp;const [manualAppTag,setManualAppTag]=useState('');
  const [confirmUpgrade,setConfirmUpgrade]=useState(false);
  // What the confirmed Update changes; the PyTorch choice is checked natively each time the dialog opens.
  const [confirmPrevious,setConfirmPrevious]=useState(false);const [previousCore,setPreviousCore]=useState<ComfyPrevious|'checking'|null>(null);const [previousError,setPreviousError]=useState('');
@@ -192,7 +194,7 @@ const [updateNotice,setUpdateNotice]=useState('');
  },[native]);
  // A finished update re-checks; a replaced binary still reports its old version until the restart.
  useEffect(()=>{if(!native)return;let alive=true;invoke<NonNullable<typeof available>>('native_update_check').then(value=>{if(alive)setAvailable(appReplaced?{...value,app:null}:value);},()=>{});return()=>{alive=false;};},[native,updates]);
- const pending=available?[available.app&&`DEAS ${available.app}`,available.comfy&&'ComfyUI',available.nodepack&&t('app.updateNodes')].filter(Boolean):[];
+ const pending=available?[!privateApp&&available.app&&`DEAS ${available.app}`,available.comfy&&'ComfyUI',available.nodepack&&t('app.updateNodes')].filter(Boolean):[];
  // Component versions, tools and free space of the open environment; read again after every run.
  const [info,setInfo]=useState<NativeEnvironmentInfo|null>(null);const [nodepackDraft,setNodepackDraft]=useState<string|null>(null);const [comfyLatest,setComfyLatest]=useState(false);
  const updateHint=pending.length?t('app.update',{list:pending.join(' · ')}):'';
@@ -421,20 +423,20 @@ const [updateNotice,setUpdateNotice]=useState('');
   invoke<ComfyPrevious|null>('native_comfy_previous').then(v=>{if(alive)setPreviousCore(v??null);},e=>{if(alive){setPreviousCore(null);setPreviousError(String(e));}});
   return()=>{alive=false;};
  },[confirmPrevious,native]);
- const manualNotice=(tag:string)=><div className="aio-help" role="status" data-app-manual><p>{t('setup.appManualUpdate',{tag})}</p><button type="button" data-open-releases onClick={()=>void invoke('native_open_releases').catch(e=>setTechnicalError(String(e)))}>{t('setup.openReleases')}</button></div>;
+ const manualNotice=(tag:string)=>privateApp?null:<div className="aio-help" role="status" data-app-manual><p>{t('setup.appManualUpdate',{tag})}</p><button type="button" data-open-releases onClick={()=>void invoke('native_open_releases').catch(e=>setTechnicalError(String(e)))}>{t('setup.openReleases')}</button></div>;
  const update=async(reinstall:boolean,scope:UpdateScope='all')=>{
   // Issue #67: when nothing applies here the confirm used to close the dialog and change nothing at
   // all - a copy that does not own the environment has no environment step, and this build has no
   // newer release. Decide before closing, and name the reason where the user is looking.
   const environmentStep=reinstall||(installed&&scope!=='app');
   const applicationStep=!reinstall&&(scope==='all'||scope==='app');
-  if(applicationStep&&!environmentStep&&!!available&&'app' in available&&!available.app){setUpdateNotice(t('setup.update.nothingApplies'));return;}
+  if(applicationStep&&!environmentStep&&(privateApp||(!!available&&'app' in available&&!available.app))){setUpdateNotice(t('setup.update.nothingApplies'));return;}
   setConfirmReinstall(false);setConfirmUpgrade(false);setConfirmPrevious(false);setUpdateNotice('');
   if(!native||operationLock.current||busy||running)return;
   operationLock.current=true;setBusy(true);setTechnicalError('');setUpdateBlocked(reinstall||(installed&&scope!=='app'));
   try{
    setManualAppTag('');
-   if(!reinstall&&(scope==='all'||scope==='app')&&manualApp)setManualAppTag(available?.app??'');
+   if(!reinstall&&(scope==='all'||scope==='app')&&manualApp)setManualAppTag(privateApp?'':available?.app??'');
    else if(!reinstall&&(scope==='all'||scope==='app')){const replaced=await invoke<boolean>('native_app_update',{confirmed:true}).catch(e=>{if(available?.app)setManualAppTag(available.app);throw e;});if(replaced){setAppReplaced(true);setAvailable(old=>old?{...old,app:null}:old);}}
    if(reinstall||(installed&&scope!=='app')){const next=await invoke<NativeInstallStatus>('native_install_update',{reinstall,confirmed:true,...(scope==='torch'||scope==='previous'?{scope}:!reinstall?{...(nodepackChange?{nodepackRef:nodepackChange}:{}),...(comfyLatest&&info?.comfyPin?{comfyLatest:true}:{})}:{})});updating.current=true;setStatus(next);if(scope==='all'&&!reinstall){void invoke<NativeDocsUpdate>('native_update_docs').then(r=>setDocsNotice(t('setup.updateDocsDone',{files:r.files,commit:r.commit})),()=>{});}}
   }
@@ -589,9 +591,9 @@ const [updateNotice,setUpdateNotice]=useState('');
   {confirmUpgrade&&<div className="download-dialog" role="alertdialog" aria-modal="true" aria-labelledby="upgrade-title" onKeyDown={e=>{if(e.key==='Escape')setConfirmUpgrade(false);}}><div className="download-dialog-card"><h3 id="upgrade-title">{t('setup.updateTitle')}</h3>
    {manualApp&&available?.app&&manualNotice(available.app)}
    {updateNotice&&<p className="aio-help" role="status" data-update-notice>{updateNotice}</p>}
-   {!installed?<p>{t(manualApp?'setup.update.appManualHint':'setup.updateAppWarning')}</p>:<fieldset className="aio-update-scopes"><legend>{t('setup.update.choose')}</legend>
-    {updateScopes.map(scope=>{const torch=scope==='torch'?torchUpdate:null;const blocked=(scope==='app'&&manualApp)||(scope==='torch'&&(torch==='checking'||!torch?.to||!!torch.blocked));
-     const hint=scope!=='torch'?t(`setup.update.${scope}${manualApp&&scope!=='comfy'?'Manual':''}Hint`):torch==='checking'||!torch?t('setup.update.torchChecking'):torch.blocked?torch.blocked:torch.to?`${torch.from.join(', ')} → ${torch.to.join(', ')}. ${t('setup.update.torchHint')}`:t('setup.update.torchCurrent',{from:torch.from.join(', ')});
+   {!installed?<p>{t(privateApp?'setup.update.nothingApplies':manualApp?'setup.update.appManualHint':'setup.updateAppWarning')}</p>:<fieldset className="aio-update-scopes"><legend>{t('setup.update.choose')}</legend>
+    {updateScopes.filter(scope=>!privateApp||scope!=='app').map(scope=>{const torch=scope==='torch'?torchUpdate:null;const blocked=(scope==='app'&&manualApp)||(scope==='torch'&&(torch==='checking'||!torch?.to||!!torch.blocked));
+     const hint=scope!=='torch'?t(privateApp&&scope==='all'?'setup.update.comfyHint':`setup.update.${scope}${manualApp&&scope!=='comfy'?'Manual':''}Hint`):torch==='checking'||!torch?t('setup.update.torchChecking'):torch.blocked?torch.blocked:torch.to?`${torch.from.join(', ')} → ${torch.to.join(', ')}. ${t('setup.update.torchHint')}`:t('setup.update.torchCurrent',{from:torch.from.join(', ')});
      return <label key={scope} className="aio-update-scope"><input type="radio" name="update-scope" value={scope} checked={upgradeScope===scope} disabled={blocked} onChange={()=>setUpgradeScope(scope)}/><span><strong>{t(`setup.update.${scope}`)}</strong><small>{hint}</small></span></label>;})}
    </fieldset>}
    {installed&&info?.comfyPin&&(upgradeScope==='all'||upgradeScope==='comfy')&&<div className="aio-auto-fields" data-comfy-pin><p className="aio-help"><strong>{t('setup.comfyPin',{version:info.comfyPin})}</strong> {t('setup.comfyPinHelp')}</p><label><input type="checkbox" data-comfy-latest checked={comfyLatest} onChange={e=>setComfyLatest(e.target.checked)}/>{t('setup.comfyLatest')}</label></div>}

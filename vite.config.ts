@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import { version } from "./package.json";
+import { buildLabel, version } from "./package.json";
 
 /**
  * Two React copies in one bundle crash at the first hook, so the app opens to an empty window (0.4.29). They appear when a dependency is
@@ -20,7 +20,7 @@ const singleReact = () => ({
 export default defineConfig({
   plugins: [react(), singleReact()],
   resolve: { dedupe: ["react", "react-dom"] },
-  define: { __APP_VERSION__: JSON.stringify(version) },
+  define: { __APP_VERSION__: JSON.stringify(buildLabel || version) },
   server: { port: 1420, strictPort: true, host: "127.0.0.1", watch: { ignored: ["**/src-tauri/**", "**/.target/**"] } },
   clearScreen: false,
   test: {
