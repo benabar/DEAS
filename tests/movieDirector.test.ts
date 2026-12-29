@@ -279,6 +279,56 @@ test('automatic Forge rejects field mistakes reported in V4 before approval', ()
   assert.throws(() => directorInputs(ambiguous, scene), /one voice tile for Beryl/);
 });
 
+test('REF2VA style preamble is compatible with locked takes and preserved verbatim in Studio', () => {
+  for (const index of [1, 7]) { // one and two internal shots, both with dialogue and setting
+    const film = plannedV4();
+    const scene = film.items.find(i => i.id === `seg-${index + 1}`)!;
+    const bound = boundContext(film, scene.id)!;
+    const original = v4ForgeText(index);
+    const prompt = original.replace('detailed_description:\n', 'detailed_description:\nNatural midday light, crisp tropical colours. Cinematic live action.\n\n');
+    assert.doesNotThrow(() => validateBoundPrompt(original, bound.take, bound.seconds));
+    assert.doesNotThrow(() => validateBoundPrompt(prompt, bound.take, bound.seconds));
+    const line = prompt.match(/<Subject \d+> \(S\d+\)[^<>\n]*?<d>[^<>]*<\/d>/)![0];
+    const moved = prompt.replace(line, '').replace('[Shot 1]', `${line}\n[Shot 1]`);
+    assert.throws(() => validateBoundPrompt(moved, bound.take, bound.seconds), /dialogue or a speech ID before/);
+    assert.throws(() => validateBoundPrompt(prompt.replace('[Shot 1]', '[Shot 2]'), bound.take, bound.seconds), /internal shot times/);
+    assert.throws(() => validateBoundPrompt(prompt.replace('Cinematic live action.', '<Picture 99> is a scene reference.'), bound.take, bound.seconds), /unknown or inactive Director alias/);
+    if (index === 7) {
+      assert.throws(() => validateBoundPrompt(prompt.replace('At 00:01.375, ', ''), bound.take, bound.seconds), /internal shot times/);
+      assert.throws(() => validateBoundPrompt(prompt.replace('00:01.375', '00:09.000'), bound.take, bound.seconds), /internal shot times/);
+    }
+    const approved = reviseItem(film, scene.id, { text: prompt, draft: scene.text, forged: true, forgedFrom: directorSeal(bound.basis, prompt) });
+    const handoff = shotHandoff(approved, scene.id, model, false, path => path);
+    assert.ok('handoff' in handoff, JSON.stringify(handoff));
+    assert.equal(handoff.handoff.positive, prompt);
+    assert.equal(handoff.handoff.directorTakes![0]!.prompt, prompt);
+    assert.equal(handoff.handoff.run, false);
+  }
+});
+
+test('REF2VA style does not weaken authored cut times or move dialogue between shots', () => {
+  const film = make(), original = film.items.find(i => i.id === 'seg-1')!;
+  const changed = reviseItem(film, original.id, {
+    scriptShots: [
+      { id: 'wide', at: 0, action: 'Mara approaches the station.', characters: ['mara'] },
+      { id: 'close', at: 1.375, action: 'The camera finds Théo.', characters: ['theo'] },
+    ],
+    dialogue: [
+      { ...original.dialogue![0], shotId: 'wide' },
+      { ...original.dialogue![1], shotId: 'close' },
+    ],
+  });
+  const result = prepare(changed);
+  assert.ok('handoff' in result, JSON.stringify(result));
+  const take = result.handoff.directorTakes![0]!;
+  const prompt = take.prompt.replace('detailed_description:\n', 'detailed_description:\nSoft cinematic lighting.\n\n');
+  assert.doesNotThrow(() => validateBoundPrompt(prompt, take, 5));
+  assert.throws(() => validateBoundPrompt(prompt.replace('00:01.375', '00:02.375'), take, 5), /locked internal shot time/);
+  const line = prompt.match(/<Subject 1> \(S1\)[^<>\n]*?<d>[^<>]*<\/d>/)![0];
+  const moved = prompt.replace(line, '').replace('[Shot 2] At 00:01.375,', '[Shot 2] At 00:01.375, ' + line);
+  assert.throws(() => validateBoundPrompt(moved, take, 5), /locked internal shot time or moved its dialogue/);
+});
+
 test('different plan choices control speech, shared seams and invalidation independently of the cast order', () => {
   let film = plannedV4();
   const a = film.items.find(i => i.id === 'seg-9')!;
